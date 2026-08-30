@@ -123,7 +123,7 @@ export interface SenpaiListItemDTO {
 const stringArraySchema = z.array(z.string());
 
 /**
- * SQLite に文字列で入れた JSON を安全にほどく。
+ * 文字列として持っている JSON を安全にほどく。
  * 壊れた行があっても一覧全体が 500 にならないよう、空配列に落とす。
  */
 export function parseStringArray(raw: string): string[] {

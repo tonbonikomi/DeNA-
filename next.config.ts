@@ -2,8 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // The Anthropic SDK is server-only; keep it out of any client bundle.
-  serverExternalPackages: ["@anthropic-ai/sdk", "@prisma/client"],
+  // Prisma と pg はサーバー専用。クライアントバンドルに引きずり込まない。
+  serverExternalPackages: ["@prisma/client", "pg"],
 };
 
 export default nextConfig;

@@ -109,20 +109,37 @@ URL に載る 128 ビットのトークンで守られます。ログインを�
 
 ## セットアップ
 
-必要なもの: Node.js 20 以上。**外部サービスも API キーも不要です。**
+必要なもの: Node.js 20 以上と、**PostgreSQL の接続URL**。
+
+データベースはローカルも本番も PostgreSQL です。Prisma は datasource の `provider` に
+環境変数を使えないので（`env()` は拒否される）、「開発は SQLite、本番は Postgres」という
+分け方はそもそもできません。分けると本番でしか出ないバグを作るので、1本に揃えています。
+
+接続URLがまだ無い場合は、[Neon](https://neon.tech/) で無料のデータベースを1つ作って、
+ダッシュボードに出る Connection string をコピーしてください（カード不要）。
+ローカル用と本番用は分けたほうが安全です（Neon なら Branch を2つ作れます）。
 
 ```bash
 npm install                 # postinstall で prisma generate まで走ります
-cp .env.example .env
-npm run setup               # DB を作成して初期データを入れる
+cp .env.example .env        # DATABASE_URL に接続URLを貼る
+npm run setup               # マイグレーション + 初期データ
 npm run dev                 # http://localhost:3000
 ```
 
-`npm run setup` は `prisma generate` → `prisma db push` → シード投入をまとめて実行します。
-データを作り直したいときは `npm run db:reset`。
+`npm run setup` は `prisma generate` → `prisma migrate deploy` → インターン先マスタの投入 →
+動作確認用データの投入 をまとめて実行します。
 
-シードはインターン先5社・先輩3人（三上・さくら・大河内）・後輩1人（まなみ）と、その友達関係を入れます。
-**動作確認用のURLはシードの実行ログに出ます**（開発用に読める固定トークンにしてあります）。
+### 初期データは2つに分かれています
+
+| コマンド | 入るもの | どこで流すか |
+|---|---|---|
+| `npm run db:seed` | インターン先マスタ5社 | **本番でも1回流す**。空だと先輩が登録できない |
+| `npm run db:seed:demo` | 先輩3人・後輩1人 | **ローカルだけ**。`NODE_ENV=production` では実行を拒否します |
+
+デモ用データの token は開けるように固定値（`dev0000...mikami`）にしてあります。
+受付箱には申し込んだ後輩の属性と本文が出るので、**公開しているデータベースには絶対に流さないでください。**
+
+`npm run db:seed:demo` を流すと、そのまま開けるURLがログに出ます:
 
 ```
 後輩 まなみ のマイページ: /u/dev00000000000000000000000manami
@@ -138,10 +155,13 @@ npm run dev                 # http://localhost:3000
 
 | 変数 | 必須 | 説明 |
 |---|---|---|
-| `DATABASE_URL` | | 既定は `file:./prisma/dev.db` |
-| `CONSOLE_PASSWORD` | | 設定すると `/admin` と `/api/admin/*` が HTTP Basic 認証で保護されます。**公開環境では必ず設定してください** |
+| `DATABASE_URL` | ○ | PostgreSQL の接続URL。Neon ならプーラー経由（`-pooler` 付き）を使う |
+| `DIRECT_DATABASE_URL` | | マイグレーション専用の直結URL。Neon のプーラー経由だと `migrate deploy` が失敗することがあるため、`-pooler` の付かないURLを入れておくと確実。未設定なら `DATABASE_URL` を使う |
+| `CONSOLE_PASSWORD` | | 設定すると `/admin` と `/api/admin/*` が HTTP Basic 認証で保護されます。**公開する環境では必ず設定してください** |
 
 `CONSOLE_PASSWORD` は学生向けページには掛かりません。掛けてしまうと後輩も先輩も使えなくなるためです。
+
+---
 
 ### 画面が開けないとき
 
@@ -149,12 +169,13 @@ npm run dev                 # http://localhost:3000
 |---|---|
 | `/senpai` や `/admin` が「This page could not be found」 | 古いコードのまま動いています。`git log --oneline -1` を見て、最新のコミットになっているか確認してください。ブランチを切り替えた直後は **dev サーバーを一度止めて `npm run dev` し直して**ください |
 | `/admin` でパスワードを聞かれる | `.env` の `CONSOLE_PASSWORD` に値が入っています。ローカルで使わないなら空にしてください |
-| 「データベースがまだ作られていません」 | dev サーバーを Ctrl+C で止めてから `npm run setup` を実行してください |
+| 「データベースがまだ作られていません」 | `npm run setup` を実行してください（`DATABASE_URL` が正しいかも確認） |
+| `DATABASE_URL が設定されていません` | `.env` を作って接続URLを入れてください（`cp .env.example .env`） |
 | `/u/...` や `/senpai/...` が 404 | トークンが違います。`npm run db:seed` のログに出るURLを使ってください |
 
 ### インストールがうまくいかないとき
 
-`better-sqlite3` と Prisma のエンジンは、npm レジストリとは別に **GitHub からバイナリをダウンロード**します。
+Prisma のエンジンは、npm レジストリとは別に **GitHub からバイナリをダウンロード**します。
 回線が不安定だとここで `ECONNRESET` になり、`node_modules` が中途半端な状態で残ります。
 
 **Windows (PowerShell)**
@@ -177,6 +198,64 @@ npm install
 `Remove-Item` が `EPERM` で失敗する場合は、そのフォルダを開いているエディタ（VS Code など）と
 ターミナルをいったん全部閉じてから、もう一度実行してください。
 リトライ設定はリポジトリの `.npmrc` に入れてあるので、通常はそのまま `npm install` で通ります。
+
+---
+
+---
+
+## 公開する（GitHub → Vercel）
+
+GitHub Pages では動きません。**サーバー（API ルート）とデータベースが要る**ので、静的ホスティングでは
+動かせないためです。GitHub のリポジトリを Vercel につなぐと、以降は `git push` するだけで自動デプロイされます。
+
+### 1. データベースを作る
+
+[Neon](https://neon.tech/) にサインアップ（GitHub アカウントでログインできます）してプロジェクトを1つ作り、
+接続文字列を2つ控えます。
+
+- **Pooled connection**（`-pooler` が入っているほう）→ `DATABASE_URL` に使う
+- **Direct connection**（`-pooler` が入っていないほう）→ `DIRECT_DATABASE_URL` に使う
+
+### 2. Vercel につなぐ
+
+1. [vercel.com](https://vercel.com/) に GitHub アカウントでログイン
+2. **Add New… → Project** → **Import Git Repository** で `tonbonikomi/DeNA-` を選ぶ
+3. **Environment Variables** に3つ入れる:
+   - `DATABASE_URL` … Neon の pooled connection
+   - `DIRECT_DATABASE_URL` … Neon の direct connection
+   - `CONSOLE_PASSWORD` … 自分で決めた文字列（**必ず設定**）
+4. **Deploy** を押す
+
+Framework は Next.js として自動で認識されるので、ビルド設定を触る必要はありません。
+`npm run build` の中で `prisma migrate deploy` が走るので、テーブルはデプロイ時に自動で作られます。
+
+### 3. インターン先マスタを1回だけ入れる
+
+デプロイが終わったら、手元の PC から本番のデータベースに向けて1回だけ実行します。
+**`db:seed:demo` は流さないでください。**
+
+```powershell
+# .env の DATABASE_URL を、一時的に Neon の接続URLに差し替えてから
+npm run db:seed
+```
+
+または `/admin/companies`（`CONSOLE_PASSWORD` で入れます）から手で追加しても構いません。
+
+### 4. 使ってもらう
+
+| 渡す相手 | URL |
+|---|---|
+| 話を聞きたい学生 | `https://<プロジェクト名>.vercel.app/` |
+| インターンしている学生 | `https://<プロジェクト名>.vercel.app/senpai` |
+| 自分（運営） | `https://<プロジェクト名>.vercel.app/admin` |
+
+先輩が登録すると受付箱のURLが本人にだけ表示されます。無くしたと言われたら `/admin` から再送してください。
+
+### 公開したあとに気をつけること
+
+- **`CONSOLE_PASSWORD` は必ず設定する。** `/admin` には後輩の属性と申し込み内容が出ます
+- **マイページと受付箱は URL を知っていれば開けます。** どちらも `robots: noindex` を宣言済みですが、URLの共有先には注意してください
+- スキーマを変えたら `npm run db:migrate` でマイグレーションを作り、それをコミットしてください。`prisma/migrations/` を push すれば本番には自動で適用されます
 
 ---
 
@@ -237,9 +316,15 @@ src/
 │   ├── schemas.ts     Zod スキーマ(クライアント/サーバー共用)
 │   ├── dto.ts         Prisma の行 → ブラウザに渡す形
 │   ├── tokens.ts      ログイン代わりの秘密のキー
-│   └── db.ts          Prisma クライアント
+│   └── db.ts          Prisma クライアント(接続は最初のクエリまで作らない)
 ├── proxy.ts                                       /admin の Basic 認証
 └── generated/prisma/                              Prisma の生成物(コミットしない)
+
+prisma/
+├── schema.prisma        データモデル
+├── migrations/          マイグレーション(コミットする。本番に自動適用される)
+├── seed.ts              インターン先マスタ(本番でも流す)
+└── seed-demo.ts         動作確認用の人物(ローカル専用)
 ```
 
 ### データモデル
@@ -263,13 +348,17 @@ Person ──┬─ Friendship ── Person      誰と誰が友達か（つな
 ## 開発コマンド
 
 ```bash
-npm run dev         開発サーバー
-npm run build       本番ビルド(prisma generate 込み)
-npm run start       本番サーバー
-npm test            テスト
-npm run typecheck   型チェック
-npm run lint        ESLint
-npm run db:reset    DB を作り直してシードし直す
+npm run dev            開発サーバー
+npm run build          本番ビルド(prisma generate + migrate deploy 込み)
+npm run start          本番サーバー
+npm test               テスト
+npm run typecheck      型チェック
+npm run lint           ESLint
+npm run db:migrate     スキーマを変えたあと、マイグレーションを作って適用する
+npm run db:deploy      既存のマイグレーションを適用するだけ(本番向け)
+npm run db:seed        インターン先マスタを入れる
+npm run db:seed:demo   動作確認用の先輩・後輩を入れる(ローカル専用)
+npm run db:reset       DB を作り直してシードし直す
 ```
 
 テストは 108 件。友達グラフの多重度・共通点の照合・「近い順」の点数・一覧の絞り込み・
@@ -277,12 +366,11 @@ npm run db:reset    DB を作り直してシードし直す
 
 ---
 
-## 本番に出すときの注意
+## データベースを移すとき
 
-- `CONSOLE_PASSWORD` を必ず設定してください。学生の属性と申し込み内容が入る画面です
-- 後輩のマイページと先輩の受付箱は **URL を知っていれば開けます**。共有先に注意してください
-  （両ページとも `robots: noindex` を宣言済みです）
-- SQLite はファイル1つで動く代わりに、コンテナを作り直すと消えます。継続運用するなら PostgreSQL へ:
-  1. `prisma/schema.prisma` の `provider` を `postgresql` に変更
-  2. `src/lib/db.ts` と `prisma/seed.ts` のアダプタを `@prisma/adapter-pg` に差し替え
-  3. `DATABASE_URL` を接続文字列に変更
+PostgreSQL であればどこでも動きます（Neon / Supabase / Railway / 自前）。
+`DATABASE_URL` を差し替えて `npm run db:deploy` を実行するだけです。
+
+MySQL などに移す場合は `prisma/schema.prisma` の `provider` と、`src/lib/db.ts` /
+`prisma/seed.ts` / `prisma/seed-demo.ts` のアダプタを差し替えてください。
+`provider` に環境変数は使えないので、移行後は全環境がその1つになります。

@@ -8,9 +8,10 @@
 //   Junior              … 話を聞きたい側
 //   Application         … 後輩 → 先輩 への申し込みと、先輩の返事
 //
-// SQLite by default so the app runs with no external services.
-// For production, switch `provider` to "postgresql" and point DATABASE_URL at it;
-// no model below uses a SQLite-only feature.
+// PostgreSQL。ローカルも本番も同じ provider を使う。
+// Prisma は datasource の provider に env() を許さないので、
+// 「開発は SQLite、本番は Postgres」という分け方はそもそもできない。
+// 分ければ本番でしか出ないバグを作るので、1本に揃えている。
 
 generator client {
   provider = "prisma-client"
@@ -20,7 +21,7 @@ generator client {
 // Prisma 7 では接続 URL はスキーマではなく prisma.config.ts と
 // PrismaClient のドライバアダプタ側で指定する。
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 /// 人物ノード。後輩・先輩・共通の友達を同じ台帳に載せ、つながりの計算に使う。
@@ -167,7 +168,7 @@ model Application {
 
   /// PENDING | ACCEPTED | DECLINED | MET
   status      String @default("PENDING")
-  /// 申し込み時に確定した面談候補枠。string[] の JSON。
+  /// 申し込み時に確定した面談候補枠。string[] を JSON 文字列で持つ。
   slotsJson   String @default("[]")
   /// 先輩が選んだ枠。
   chosenSlot  String @default("")
