@@ -1,0 +1,84 @@
+// ひとことインターン — 相談役コンソール
+//
+// SQLite by default so the console runs with no external services.
+// For production, switch `provider` to "postgresql" and point DATABASE_URL at it;
+// no model below uses a SQLite-only feature.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// Prisma 7 では接続 URL はスキーマではなく prisma.config.ts と
+// PrismaClient のドライバアダプタ側で指定する。
+datasource db {
+  provider = "sqlite"
+}
+
+/// 候補企業プール。相談役が手で育てる、数十社規模の小さなリスト。
+model Company {
+  id        String   @id @default(cuid())
+  /// プロンプト内で AI に見せる安定した識別子(例: "anchor")。
+  slug      String   @unique
+  name      String
+  area      String
+  work      String
+  hours     String
+  wage      String
+  note      String   @default("")
+  /// 紹介を止めたいときは false。AI には渡らない。
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  matches Match[]
+
+  @@index([active])
+}
+
+/// 後輩から届いた「ちょっと興味ある」1件。
+model Consultation {
+  id          String   @id @default(cuid())
+  studentName String
+  studentMeta String   @default("")
+  dmText      String   @default("")
+  /// 聞くのは3問だけ、という運用ルールをそのままカラムにしている。
+  circle      String   @default("")
+  baito       String   @default("")
+  freeTime    String   @default("")
+  memo        String   @default("")
+  /// NEW | MATCHED | SENT | MEETING | CLOSED
+  status      String   @default("NEW")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  matches Match[]
+
+  @@index([status, updatedAt])
+}
+
+/// 1回の AI 実行結果。生成のたびに追記し、履歴として残す。
+model Match {
+  id             String   @id @default(cuid())
+  consultationId String
+  companyId      String
+  /// 相談役が確認する用の選定理由。
+  reason         String
+  /// そのまま送れる DM 返信文。
+  dmReply        String
+  caution        String   @default("")
+  /// [{ q, a }] を JSON 文字列で保持(SQLite 互換のため)。
+  basicsJson     String   @default("[]")
+  /// string[] を JSON 文字列で保持。
+  slotsJson      String   @default("[]")
+  model          String
+  inputTokens    Int      @default(0)
+  outputTokens   Int      @default(0)
+  latencyMs      Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([consultationId, createdAt])
+}

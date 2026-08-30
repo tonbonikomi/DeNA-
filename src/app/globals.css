@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+/* ---- サソワレのブランドを、裏側の画面向けに落としたトークン ---------- */
+@theme {
+  --color-bg: #f1f3ef;
+  --color-panel: #ffffff;
+  --color-panel-muted: #fafbf9;
+  --color-ink: #1e241c;
+  --color-sub: #6c7466;
+  --color-green: #2f7d4f;
+  --color-green-dark: #1f5638;
+  --color-green-pale: #e7f1ea;
+  --color-yellow: #f5c242;
+  --color-line: #dde1d8;
+  --color-danger: #a33232;
+  --color-danger-pale: #fbeceb;
+
+  --font-display: var(--font-zen-maru-gothic), "Hiragino Maru Gothic ProN",
+    "Noto Sans JP", sans-serif;
+  --font-body: var(--font-noto-sans-jp), "Hiragino Kaku Gothic ProN", sans-serif;
+  --font-mono: "SFMono-Regular", "Menlo", "Osaka-Mono", monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-green);
+    outline-offset: 2px;
+  }
+
+  /* 相談役はキーボードで連続処理する。フォーカスは常に見えていてほしい。 */
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-panel;
+  }
+
+  .card-header {
+    @apply flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel-muted px-4 py-3;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-panel
+           px-3 py-2 text-sm font-bold text-green-dark transition-colors
+           hover:bg-green-pale disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-panel;
+  }
+
+  .btn-primary {
+    @apply w-full rounded-xl border-none bg-green px-4 py-3 font-display text-base font-black
+           text-white transition-colors hover:bg-green-dark
+           disabled:cursor-not-allowed disabled:bg-sub disabled:hover:bg-sub;
+  }
+
+  .btn-ghost {
+    @apply rounded-lg px-2 py-1 text-xs font-bold text-sub transition-colors hover:bg-green-pale hover:text-green-dark;
+  }
+
+  .field-label {
+    @apply mb-1 block text-[11px] font-bold text-sub;
+  }
+
+  .field-input {
+    @apply w-full rounded-xl border border-line bg-panel px-3 py-2 text-sm
+           placeholder:text-sub/60 disabled:bg-panel-muted;
+  }
+
+  .chip {
+    @apply rounded-full px-2.5 py-0.5 text-[11px] font-bold;
+  }
+
+  .section-label {
+    @apply text-xs font-bold tracking-[0.1em] text-green;
+  }
+}
