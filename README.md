@@ -41,6 +41,34 @@ npm run dev                 # http://localhost:3000
 | `DATABASE_URL` | | 既定は `file:./prisma/dev.db` |
 | `CONSOLE_PASSWORD` | | 設定すると全ページ・全 API が HTTP Basic 認証で保護されます。**公開環境では必ず設定してください** |
 
+### インストールがうまくいかないとき
+
+`better-sqlite3` と Prisma のエンジンは、npm レジストリとは別に **GitHub からバイナリをダウンロード**します。
+回線が不安定だとここで `ECONNRESET` になり、`node_modules` が中途半端な状態で残ります。
+
+**Windows (PowerShell)**
+
+```powershell
+# 途中まで書かれた node_modules を消す(package-lock.json は消さないでください)
+Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force
+Remove-Item -Recurse -Force node_modules -ErrorAction SilentlyContinue
+
+npm install
+```
+
+**macOS / Linux**
+
+```bash
+rm -rf node_modules
+npm install
+```
+
+`Remove-Item` が `EPERM` で失敗する場合は、そのフォルダを開いているエディタ（VS Code など）と
+ターミナルをいったん全部閉じてから、もう一度実行してください。ウイルス対策ソフトが
+`node_modules` を掴んでいることもあります。
+
+リトライ設定はリポジトリの `.npmrc` に入れてあるので、通常はそのまま `npm install` で通ります。
+
 ---
 
 ## 使い方
