@@ -9,11 +9,12 @@ const prisma = new PrismaClient({
   }),
 });
 
-/** 人力 MVP の想定に合わせた初期プール。運用開始後は画面から足していく。 */
+/** 初期のインターン先マスタ。運用開始後は /admin/companies から足していく。 */
 const COMPANIES = [
   {
     slug: "anchor",
     name: "Anchor.",
+    industry: "マーケティング",
     area: "京都・リモート可",
     work: "SNSマーケ・学生向け企画",
     hours: "週8h〜",
@@ -23,6 +24,7 @@ const COMPANIES = [
   {
     slug: "manabiba",
     name: "まなびば",
+    industry: "教育",
     area: "大阪・週1出社",
     work: "教育系スタートアップの営業同行",
     hours: "週6h〜",
@@ -32,6 +34,7 @@ const COMPANIES = [
   {
     slug: "career-tsugumi",
     name: "キャリアつぐみ",
+    industry: "人材",
     area: "フルリモート",
     work: "キャリア面談の運営サポート",
     hours: "週6h〜",
@@ -41,6 +44,7 @@ const COMPANIES = [
   {
     slug: "kotonoha-saas",
     name: "コトノハSaaS",
+    industry: "IT・SaaS",
     area: "京都・リモート可",
     work: "カスタマーサクセス補助",
     hours: "週10h〜",
@@ -50,6 +54,7 @@ const COMPANIES = [
   {
     slug: "utsuwa",
     name: "うつわ商店",
+    industry: "EC・小売",
     area: "大阪・リモート可",
     work: "EC運営・商品企画の補助",
     hours: "週8h〜",
@@ -122,6 +127,22 @@ const SENPAIS = [
   },
 ];
 
+/** 動作確認用の後輩。ログインが無いので、開けるURLを1つ用意しておく。 */
+const JUNIORS = [
+  {
+    token: "dev00000000000000000000000manami",
+    name: "まなみ",
+    university: "京都大学",
+    faculty: "経済学部",
+    grade: "3回生",
+    circle: "テニサー 週2",
+    baito: "塾講師 週3",
+    freeTime: "週8時間くらい",
+    wantToKnow: "サークルと両立できる?そもそも何するの?",
+    friends: ["三上", "さくら"],
+  },
+];
+
 async function main() {
   for (const company of COMPANIES) {
     await prisma.company.upsert({
@@ -143,25 +164,43 @@ async function main() {
       create: { ...profile, companyId: company.id, personId: person.id },
     });
 
-    for (const friendName of friends) {
-      const friend = await upsertPerson(friendName);
-      if (friend.id === person.id) continue;
-      const [aId, bId] =
-        person.id < friend.id ? [person.id, friend.id] : [friend.id, person.id];
-      await prisma.friendship.upsert({
-        where: { aId_bId: { aId, bId } },
-        update: {},
-        create: { aId, bId },
-      });
-    }
+    await linkAll(person.id, friends);
+  }
+
+  for (const { friends, ...profile } of JUNIORS) {
+    const person = await upsertPerson(profile.name);
+    await prisma.junior.upsert({
+      where: { token: profile.token },
+      update: { ...profile, personId: person.id },
+      create: { ...profile, personId: person.id },
+    });
+    await linkAll(person.id, friends);
   }
 
   console.log(
-    `seeded: ${COMPANIES.length} companies, ${SENPAIS.length} senpais`,
+    `seeded: ${COMPANIES.length} companies, ${SENPAIS.length} senpais, ${JUNIORS.length} juniors`,
   );
-  console.log("先輩の受付箱(開発用):");
+  console.log("\n開発用のURL:");
+  for (const junior of JUNIORS) {
+    console.log(`  後輩 ${junior.name} のマイページ: /u/${junior.token}`);
+  }
   for (const senpai of SENPAIS) {
-    console.log(`  ${senpai.name}: /senpai/${senpai.token}`);
+    console.log(`  先輩 ${senpai.name} の受付箱:     /senpai/${senpai.token}`);
+  }
+}
+
+/** 友達関係を張る。(aId, bId) を昇順に正規化して1本にまとめる。 */
+async function linkAll(personId: string, friendNames: readonly string[]) {
+  for (const friendName of friendNames) {
+    const friend = await upsertPerson(friendName);
+    if (friend.id === personId) continue;
+    const [aId, bId] =
+      personId < friend.id ? [personId, friend.id] : [friend.id, personId];
+    await prisma.friendship.upsert({
+      where: { aId_bId: { aId, bId } },
+      update: {},
+      create: { aId, bId },
+    });
   }
 }
 

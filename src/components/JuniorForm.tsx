@@ -8,7 +8,7 @@ import { Field } from "@/components/Field";
 import { apiFetch, toMessage } from "@/lib/client";
 
 interface FormState {
-  studentName: string;
+  name: string;
   university: string;
   faculty: string;
   grade: string;
@@ -20,7 +20,7 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
-  studentName: "",
+  name: "",
   university: "",
   faculty: "",
   grade: "",
@@ -32,11 +32,11 @@ const EMPTY: FormState = {
 };
 
 /**
- * 後輩の入り口。
+ * 話を聞きたい側の登録。
  *
- * 属性を聞くのは絞り込みのためではなく、「近い人だから信頼できる」を
- * 出すため。だから任意にしてあり、埋まっているほど候補の説明が具体的になる、
- * という説明の書き方にしている。必須は名前と聞きたいことの2つだけ。
+ * 属性を聞くのは絞り込みのためではなく、一覧を「自分に近い順」に並べるため。
+ * だから必須は名前だけにして、埋めるほど並びが自分向きになる、という
+ * 説明の書き方にしている。
  */
 export function JuniorForm() {
   const router = useRouter();
@@ -52,11 +52,11 @@ export function JuniorForm() {
     setSubmitting(true);
     setError("");
     try {
-      const { token } = await apiFetch<{ token: string }>("/api/consultations", {
+      const { token } = await apiFetch<{ token: string }>("/api/juniors", {
         method: "POST",
         body: JSON.stringify(form),
       });
-      router.push(`/r/${token}`);
+      router.push(`/u/${token}`);
     } catch (caught) {
       setError(toMessage(caught));
       setSubmitting(false);
@@ -66,33 +66,16 @@ export function JuniorForm() {
   return (
     <form onSubmit={submit} className="flex flex-col gap-6">
       <section className="card p-4">
-        <h2 className="section-label">① 聞きたいこと</h2>
+        <h2 className="section-label">① あなたのこと</h2>
         <p className="mt-1 mb-3 text-xs leading-relaxed text-sub">
-          ここだけは必ず書いてください。ふわっとしていて大丈夫です。
-          先輩は「何を返せばいいか」が分かると返事しやすくなります。
-        </p>
-        <Field
-          label="いま気になっていること"
-          value={form.wantToKnow}
-          onChange={set("wantToKnow")}
-          multiline
-          rows={3}
-          maxLength={500}
-          placeholder="例: そもそも長期インターンって何するの?サークルと両立できる?"
-          disabled={submitting}
-        />
-      </section>
-
-      <section className="card p-4">
-        <h2 className="section-label">② あなたのこと</h2>
-        <p className="mt-1 mb-3 text-xs leading-relaxed text-sub">
-          属性が近いほど「話が通じる先輩」を出せます。分かる範囲で大丈夫です。
+          必須は名前だけです。
+          <strong className="text-ink">埋めるほど、一覧が自分に近い順に並びます。</strong>
         </p>
         <div className="flex flex-col gap-3">
           <Field
             label="名前(ニックネーム可・必須)"
-            value={form.studentName}
-            onChange={set("studentName")}
+            value={form.name}
+            onChange={set("name")}
             maxLength={40}
             placeholder="まなみ"
             disabled={submitting}
@@ -153,14 +136,31 @@ export function JuniorForm() {
       </section>
 
       <section className="card p-4">
+        <h2 className="section-label">② いま気になっていること(任意)</h2>
+        <p className="mt-1 mb-3 text-xs leading-relaxed text-sub">
+          申し込みフォームの初期値になります。あとから何度でも書き換えられます。
+        </p>
+        <Field
+          label="聞きたいこと"
+          value={form.wantToKnow}
+          onChange={set("wantToKnow")}
+          multiline
+          rows={3}
+          maxLength={500}
+          placeholder="例: そもそも長期インターンって何するの?サークルと両立できる?"
+          disabled={submitting}
+        />
+      </section>
+
+      <section className="card p-4">
         <h2 className="section-label">③ 共通の友達(任意)</h2>
         <p className="mt-1 mb-3 text-xs leading-relaxed text-sub">
-          名前を書いておくと、その友達とつながっている先輩を優先して出します。
+          名前を書いておくと、その友達とつながっている先輩が一覧の上に来ます。
           <strong className="text-ink">
-            まったく知らない人よりも、友達の友達のほうが本音を話してくれます。
+            まったく知らない人より、友達の友達のほうが本音を話してくれます。
           </strong>
-          ここに書いた名前が先輩に見えることはありません(共通の友達がいた場合だけ、
-          その人の名前が「共通の友達」として表示されます)。
+          ここに書いた名前が誰かに一覧で見えることはありません（実際に共通の友達だった
+          場合にだけ、その人の名前がカードに出ます）。
         </p>
         <Field
           label="仲のいい友達の名前(カンマ区切り)"
@@ -177,12 +177,12 @@ export function JuniorForm() {
       <ErrorBanner message={error} />
 
       <button type="submit" className="btn-primary" disabled={submitting}>
-        {submitting ? "先輩をさがしています…" : "話を聞ける先輩をさがす"}
+        {submitting ? "登録しています…" : "登録して先輩を見る"}
       </button>
       <p className="text-center text-[11px] leading-relaxed text-sub">
-        送信すると、あなた専用の結果ページのリンクが発行されます。
+        アカウント登録はありません。あなた専用のマイページのURLが発行されます。
         <br />
-        アカウント登録はありません。リンクは必ず保存してください。
+        リンクは必ず保存してください。
       </p>
     </form>
   );

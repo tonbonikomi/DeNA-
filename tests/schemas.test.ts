@@ -3,57 +3,40 @@ import { describe, expect, it } from "vitest";
 import {
   applicationDecisionSchema,
   applicationInputSchema,
-  consultationInputSchema,
-  consultationPatchSchema,
+  juniorInputSchema,
+  juniorPatchSchema,
   senpaiInputSchema,
   tokenSchema,
 } from "@/lib/schemas";
 
-describe("consultationInputSchema", () => {
+describe("juniorInputSchema", () => {
   it("fills optional fields so the DB never sees undefined", () => {
-    const parsed = consultationInputSchema.parse({
-      studentName: "まなみ",
-      wantToKnow: "両立できる?",
-    });
+    const parsed = juniorInputSchema.parse({ name: "まなみ" });
     expect(parsed.circle).toBe("");
+    expect(parsed.wantToKnow).toBe("");
     expect(parsed.friends).toBe("");
   });
 
-  it("requires something to ask", () => {
-    // 聞きたいことが空の申し込みは、先輩が何を返せばいいか分からない。
-    const result = consultationInputSchema.safeParse({
-      studentName: "まなみ",
-      wantToKnow: "   ",
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it("requires a name", () => {
-    expect(
-      consultationInputSchema.safeParse({ studentName: " ", wantToKnow: "x" }).success,
-    ).toBe(false);
+  it("requires only a name, so registering is one field of work", () => {
+    expect(juniorInputSchema.safeParse({ name: "まなみ" }).success).toBe(true);
+    expect(juniorInputSchema.safeParse({ name: " " }).success).toBe(false);
   });
 
   it("does not split surrogate pairs when measuring length", () => {
-    const parsed = consultationInputSchema.parse({
-      studentName: "😀".repeat(20),
-      wantToKnow: "両立できる?",
-    });
-    expect(parsed.studentName).toBe("😀".repeat(20));
+    const parsed = juniorInputSchema.parse({ name: "😀".repeat(20) });
+    expect(parsed.name).toBe("😀".repeat(20));
   });
 });
 
-describe("consultationPatchSchema", () => {
+describe("juniorPatchSchema", () => {
   it("rejects an empty body", () => {
-    expect(consultationPatchSchema.safeParse({}).success).toBe(false);
+    expect(juniorPatchSchema.safeParse({}).success).toBe(false);
   });
 
-  it("accepts a status-only update", () => {
-    expect(consultationPatchSchema.safeParse({ status: "APPLIED" }).success).toBe(true);
-  });
-
-  it("rejects a status that is not in the workflow", () => {
-    expect(consultationPatchSchema.safeParse({ status: "SENT" }).success).toBe(false);
+  it("accepts a single-field update", () => {
+    expect(juniorPatchSchema.safeParse({ wantToKnow: "両立できる?" }).success).toBe(
+      true,
+    );
   });
 });
 

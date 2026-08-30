@@ -21,12 +21,13 @@ export default async function SenpaiSignupPage() {
         <h1 className="font-display text-2xl leading-snug font-black">
           後輩に聞かれる側として、
           <br />
-          <span className="text-green">30分だけ貸してください。</span>
+          <span className="text-green">15分だけ貸してください。</span>
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-sub">
-          登録すると、あなたと属性の近い後輩からだけ申し込みが届きます。
-          誰にでも見つかる一覧には載りません。受けるかどうかは毎回あなたが決めます。
+          登録すると、あなたのプロフィールが後輩の一覧に並びます。
+          受けるかどうかは毎回あなたが決められますし、
           「かわりにお願いしたいこと」も先に書いておけます。
+          今月の受付人数も自分で決められます。
         </p>
       </section>
 

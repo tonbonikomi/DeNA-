@@ -53,7 +53,8 @@ export async function linkFriends(
     const friend = await upsertPerson(db, name);
     if (friend.id === personId) continue;
 
-    const [aId, bId] = personId < friend.id ? [personId, friend.id] : [friend.id, personId];
+    const [aId, bId] =
+      personId < friend.id ? [personId, friend.id] : [friend.id, personId];
     await db.friendship.upsert({
       where: { aId_bId: { aId, bId } },
       update: {},

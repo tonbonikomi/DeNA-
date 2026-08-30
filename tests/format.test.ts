@@ -1,17 +1,76 @@
 import { describe, expect, it } from "vitest";
 
-import { buildQuestionsMessage, buildTrustLine, clamp, initial, orPlaceholder } from "@/lib/format";
+import {
+  buildApplicationDraft,
+  buildTrustLine,
+  clamp,
+  initial,
+  orPlaceholder,
+  type DraftInput,
+} from "@/lib/format";
 
-describe("buildQuestionsMessage", () => {
-  it("lists the questions under a lead-in line", () => {
-    expect(buildQuestionsMessage(["選考どうだった?", "週何時間?"])).toBe(
-      "聞きたいのはこのあたりです!\n・選考どうだった?\n・週何時間?",
-    );
+const BASE: DraftInput = {
+  juniorName: "まなみ",
+  senpaiName: "三上",
+  traits: [],
+  mutuals: [],
+  isFriend: false,
+  canTell: "サークルとの両立の仕方",
+  wantToKnow: "選考どうでしたか?",
+  giveBack: "",
+};
+
+describe("buildApplicationDraft", () => {
+  it("names both people and quotes what the senpai offered", () => {
+    const draft = buildApplicationDraft(BASE);
+    expect(draft).toContain("三上さん、はじめまして!まなみです。");
+    expect(draft).toContain("サークルとの両立の仕方");
+    expect(draft).toContain("選考どうでしたか?");
   });
 
-  it("returns an empty string when there is nothing to ask", () => {
-    expect(buildQuestionsMessage([])).toBe("");
-    expect(buildQuestionsMessage(["  "])).toBe("");
+  it("mentions mutual friends when there are any", () => {
+    const draft = buildApplicationDraft({ ...BASE, mutuals: ["さくら", "大河内"] });
+    expect(draft).toContain("さくら・大河内さんとつながっていて");
+  });
+
+  it("falls back to shared traits when there is no mutual friend", () => {
+    const draft = buildApplicationDraft({ ...BASE, traits: ["同じ経済学部", "1コ上"] });
+    expect(draft).toContain("同じ経済学部・1コ上で");
+  });
+
+  it("prefers the connection over the traits", () => {
+    const draft = buildApplicationDraft({
+      ...BASE,
+      mutuals: ["さくら"],
+      traits: ["同じ経済学部"],
+    });
+    expect(draft).toContain("さくらさんとつながっていて");
+    expect(draft).not.toContain("同じ経済学部で、勝手に");
+  });
+
+  it("never invents a connection that does not exist", () => {
+    // つながっていないのに「〇〇さんの紹介で」と書くと、送った後輩が気まずくなる。
+    const draft = buildApplicationDraft(BASE);
+    expect(draft).not.toContain("つながっていて");
+    expect(draft).not.toContain("勝手に近さを感じて");
+  });
+
+  it("uses a different opener for someone already a friend", () => {
+    const draft = buildApplicationDraft({ ...BASE, isFriend: true, mutuals: ["さくら"] });
+    expect(draft).toContain("前に少し話したことがある");
+  });
+
+  it("adds the give-back only when the junior wrote one", () => {
+    expect(buildApplicationDraft(BASE)).not.toContain("かわりに");
+    expect(
+      buildApplicationDraft({ ...BASE, giveBack: "同じ学部の友達に声かけます" }),
+    ).toContain("かわりに、同じ学部の友達に声かけます。");
+  });
+
+  it("still produces a sendable message when the senpai wrote nothing", () => {
+    const draft = buildApplicationDraft({ ...BASE, canTell: "", wantToKnow: "" });
+    expect(draft).toContain("15分だけ話を聞かせてもらえませんか?");
+    expect(draft).not.toContain("「」");
   });
 });
 

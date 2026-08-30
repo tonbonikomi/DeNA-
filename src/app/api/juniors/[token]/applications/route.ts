@@ -22,29 +22,22 @@ export async function POST(request: Request, { params }: Context) {
     const token = tokenSchema.parse((await params).token);
     const input = await parseJsonBody(request, applicationInputSchema);
 
-    const consultation = await prisma.consultation.findUnique({ where: { token } });
-    if (!consultation) throw errors.notFound("相談");
+    const junior = await prisma.junior.findUnique({ where: { token } });
+    if (!junior) throw errors.notFound("マイページ");
 
-    const senpai = await prisma.senpai.findUnique({
-      where: { id: input.senpaiId },
-    });
+    const senpai = await prisma.senpai.findUnique({ where: { id: input.senpaiId } });
     if (!senpai) throw errors.notFound("先輩");
-    if (senpai.personId === consultation.personId) {
+    if (senpai.personId === junior.personId) {
       throw errors.invalidInput("自分自身には申し込めません。");
     }
     if (!senpai.accepting || senpai.capacity <= 0) {
       throw errors.conflict(
-        `${senpai.name}さんはいま受付を止めています。ほかの候補を見てみてください。`,
+        `${senpai.name}さんはいま受付を止めています。ほかの先輩を見てみてください。`,
       );
     }
 
     const already = await prisma.application.findUnique({
-      where: {
-        consultationId_senpaiId: {
-          consultationId: consultation.id,
-          senpaiId: senpai.id,
-        },
-      },
+      where: { juniorId_senpaiId: { juniorId: junior.id, senpaiId: senpai.id } },
     });
     if (already) {
       throw errors.conflict(`${senpai.name}さんにはすでに申し込み済みです。`);
@@ -54,26 +47,15 @@ export async function POST(request: Request, { params }: Context) {
     // 聞き返さずに、1つ選ぶだけで返事を終えられる。
     const slots = nextSlots({ count: 4 });
 
-    const application = await prisma.$transaction(async (tx) => {
-      const created = await tx.application.create({
-        data: {
-          consultationId: consultation.id,
-          senpaiId: senpai.id,
-          wantToKnow: input.wantToKnow,
-          giveBack: input.giveBack,
-          slotsJson: JSON.stringify(slots),
-        },
-        include: { senpai: { include: { company: true } } },
-      });
-
-      if (consultation.status === "NEW" || consultation.status === "MATCHED") {
-        await tx.consultation.update({
-          where: { id: consultation.id },
-          data: { status: "APPLIED" },
-        });
-      }
-
-      return created;
+    const application = await prisma.application.create({
+      data: {
+        juniorId: junior.id,
+        senpaiId: senpai.id,
+        wantToKnow: input.wantToKnow,
+        giveBack: input.giveBack,
+        slotsJson: JSON.stringify(slots),
+      },
+      include: { senpai: { include: { company: true } } },
     });
 
     return NextResponse.json(

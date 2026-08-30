@@ -2,16 +2,20 @@
 
 import { useState } from "react";
 
-import { ApplicationBadge } from "@/components/StatusBadge";
 import { CopyBlock } from "@/components/CopyBlock";
 import { Field } from "@/components/Field";
+import { ApplicationBadge } from "@/components/StatusBadge";
 import { TrustBadges } from "@/components/TrustBadges";
-import type { ApplicationDTO, CandidateDTO } from "@/lib/dto";
-import { buildQuestionsMessage, initial, orPlaceholder } from "@/lib/format";
+import type { ApplicationDTO, SenpaiListItemDTO } from "@/lib/dto";
+import { buildApplicationDraft, initial, orPlaceholder } from "@/lib/format";
+import { DEGREE_FRIEND } from "@/lib/graph";
 
 interface SenpaiCardProps {
-  candidate: CandidateDTO;
-  /** すでに申し込み済みならその1件。カードは申し込み結果の表示に切り替わる。 */
+  item: SenpaiListItemDTO;
+  juniorName: string;
+  /** マイページに入っている「いま聞きたいこと」。申し込み欄の初期値になる。 */
+  defaultWantToKnow: string;
+  /** すでに申し込み済みならその1件。カードは結果の表示に切り替わる。 */
   application: ApplicationDTO | undefined;
   onApply: (input: {
     senpaiId: string;
@@ -22,22 +26,35 @@ interface SenpaiCardProps {
 }
 
 /**
- * 候補の先輩1人ぶん。
+ * 一覧に並ぶ先輩1人ぶん。
  *
- * 上から「なぜこの人か」→「共通点とつながり」→「この人に聞けること」→
- * 「お願い」→「申し込み」の順。企業の情報は最後に小さく置く。
- * 学生が選ぶ軸は会社ではなく人だ、という並びをそのまま形にしている。
+ * 上から「誰か」→「共通点とつながり」→「お願い」→「申し込み」の順。
+ * 会社の情報は畳んで最後に置く。学生が選ぶ軸は会社ではなく人だという
+ * 並びを、そのまま形にしている。
  */
 export function SenpaiCard({
-  candidate,
+  item,
+  juniorName,
+  defaultWantToKnow,
   application,
   onApply,
   busy,
 }: SenpaiCardProps) {
-  const { senpai } = candidate;
+  const { senpai } = item;
   const [open, setOpen] = useState(false);
-  const [wantToKnow, setWantToKnow] = useState(candidate.questions.join(" / "));
+  const [wantToKnow, setWantToKnow] = useState(defaultWantToKnow);
   const [giveBack, setGiveBack] = useState("");
+
+  const draft = buildApplicationDraft({
+    juniorName,
+    senpaiName: senpai.name,
+    traits: item.traits,
+    mutuals: item.mutuals,
+    isFriend: item.degree === DEGREE_FRIEND,
+    canTell: senpai.canTell,
+    wantToKnow,
+    giveBack,
+  });
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -67,20 +84,15 @@ export function SenpaiCard({
             {orPlaceholder(senpai.weeklyHours, "稼働未記入")}
           </p>
         </div>
-        <span className="chip bg-line text-sub">候補 {candidate.rank}</span>
+        <span className="chip bg-line text-sub">あと{senpai.capacity}人</span>
       </div>
 
       <div className="flex flex-col gap-4 px-4 py-4">
         <TrustBadges
-          traits={candidate.traits}
-          connection={candidate.connection}
-          degree={candidate.degree}
+          traits={item.traits}
+          connection={item.connection}
+          degree={item.degree}
         />
-
-        <div>
-          <h3 className="section-label">なぜこの人か</h3>
-          <p className="mt-1 text-sm leading-relaxed">{candidate.reason}</p>
-        </div>
 
         {senpai.headline && (
           <p className="rounded-xl bg-panel-muted px-3 py-2 text-[13px] leading-relaxed text-sub">
@@ -88,23 +100,8 @@ export function SenpaiCard({
           </p>
         )}
 
-        <div>
-          <h3 className="section-label">この人にこそ聞けること</h3>
-          <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 text-[13px] leading-relaxed">
-            {candidate.questions.map((question) => (
-              <li key={question}>{question}</li>
-            ))}
-          </ul>
-          <p className="mt-2 text-[11px] leading-relaxed text-sub">
-            調べれば分かることは入れていません。選考が実際どうだったか、
-            続けられている理由など、この先輩しか知らない話に寄せています。
-          </p>
-        </div>
-
         <div className="rounded-xl border border-green/30 bg-green-pale px-3 py-2.5">
-          <h3 className="text-[11px] font-bold text-green-dark">
-            この先輩の「お願い」
-          </h3>
+          <h3 className="text-[11px] font-bold text-green-dark">お願い</h3>
           <p className="mt-1 text-[13px] leading-relaxed">
             <strong>話せること:</strong> {orPlaceholder(senpai.canTell, "(未記入)")}
           </p>
@@ -125,23 +122,25 @@ export function SenpaiCard({
               multiline
               rows={3}
               maxLength={500}
+              placeholder="例: 選考どうでしたか?サークルと両立できてますか?"
               disabled={busy}
             />
             <Field
-              label={`「${orPlaceholder(senpai.wantBack, "特になし")}」に対して返せること(任意)`}
+              label={`「${orPlaceholder(senpai.wantBack, "特になし")}」に返せること(任意)`}
               value={giveBack}
               onChange={setGiveBack}
               maxLength={200}
-              placeholder="例: 後輩3人に声かけてみます"
+              placeholder="例: 同じ学部の友達3人に声かけてみます"
               disabled={busy}
             />
+            <CopyBlock label="送られる文面(このまま届きます)" text={draft} />
             <div className="flex gap-2">
               <button
                 type="submit"
                 className="btn-primary"
                 disabled={busy || wantToKnow.trim().length === 0}
               >
-                {busy ? "送信中…" : "この先輩に申し込む"}
+                {busy ? "送信中…" : "この内容で申し込む"}
               </button>
               <button
                 type="button"
@@ -155,48 +154,43 @@ export function SenpaiCard({
           </form>
         ) : (
           <button type="button" className="btn-primary" onClick={() => setOpen(true)}>
-            この先輩に申し込む
+            この先輩に話を聞く
           </button>
         )}
 
-        <CopyBlock
-          label="そのまま送れる申し込み文(DMで直接送る場合)"
-          text={[candidate.dmDraft, "", buildQuestionsMessage(candidate.questions)]
-            .join("\n")
-            .trim()}
-        />
-
         <details className="text-xs text-sub">
           <summary className="cursor-pointer font-bold">
-            インターン先の情報を見る
+            この先輩のインターンをもっと見る
           </summary>
           <dl className="mt-2 flex flex-col gap-1 leading-relaxed">
-            <div>
-              <dt className="inline font-bold">会社: </dt>
-              <dd className="inline">{senpai.company.name}</dd>
-            </div>
-            <div>
-              <dt className="inline font-bold">勤務地: </dt>
-              <dd className="inline">{senpai.company.area}</dd>
-            </div>
-            <div>
-              <dt className="inline font-bold">仕事: </dt>
-              <dd className="inline">{senpai.company.work}</dd>
-            </div>
-            <div>
-              <dt className="inline font-bold">時給: </dt>
-              <dd className="inline">{senpai.company.wage}</dd>
-            </div>
-            <div>
-              <dt className="inline font-bold">選考の実際: </dt>
-              <dd className="inline">
-                {orPlaceholder(senpai.selection, "(本人に聞いてみてください)")}
-              </dd>
-            </div>
+            <Row label="選考の実際" value={senpai.selection} fallback="(本人に聞いてみてください)" />
+            <Row label="始めた時期" value={senpai.since} />
+            <Row label="会社" value={senpai.company.name} />
+            <Row label="業界" value={senpai.company.industry} />
+            <Row label="勤務地" value={senpai.company.area} />
+            <Row label="仕事" value={senpai.company.work} />
+            <Row label="時給" value={senpai.company.wage} />
           </dl>
         </details>
       </div>
     </article>
+  );
+}
+
+function Row({
+  label,
+  value,
+  fallback,
+}: {
+  label: string;
+  value: string;
+  fallback?: string;
+}) {
+  return (
+    <div>
+      <dt className="inline font-bold">{label}: </dt>
+      <dd className="inline">{orPlaceholder(value, fallback)}</dd>
+    </div>
   );
 }
 
@@ -211,7 +205,7 @@ function AppliedState({ application }: { application: ApplicationDTO }) {
       </div>
       {application.status === "PENDING" && (
         <p className="mt-2 text-[13px] leading-relaxed">
-          先輩の返事を待っています。承認されると、この画面に日程が出ます。
+          先輩の返事を待っています。承認されると、ここに日程が出ます。
         </p>
       )}
       {application.status === "ACCEPTED" && (
@@ -224,7 +218,7 @@ function AppliedState({ application }: { application: ApplicationDTO }) {
         <p className="mt-2 text-[13px] leading-relaxed text-sub">
           今回は見送りになりました。
           {application.senpaiReply && `「${application.senpaiReply}」`}
-          ほかの候補にも申し込めます。
+          ほかの先輩にも申し込めます。
         </p>
       )}
       {application.status === "MET" && (

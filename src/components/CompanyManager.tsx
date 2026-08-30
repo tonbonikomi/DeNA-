@@ -12,6 +12,7 @@ type NewCompany = Omit<CompanyDTO, "id" | "active">;
 const EMPTY: NewCompany = {
   slug: "",
   name: "",
+  industry: "",
   area: "",
   work: "",
   hours: "",
@@ -75,6 +76,7 @@ export function CompanyManager({ initialCompanies }: { initialCompanies: Company
         </h2>
         <p className="text-xs leading-relaxed text-sub">
           先輩が登録するときに選ぶ一覧です。「有効」な企業だけが選択肢に出ます。
+          <strong className="text-ink">業界は後輩の一覧の絞り込みに使われます。</strong>
           先輩が紐づいている企業は削除できず、無効化になります
           (プロフィールから会社の情報が消えないようにするため)。
         </p>
@@ -97,7 +99,9 @@ export function CompanyManager({ initialCompanies }: { initialCompanies: Company
                   </span>
                 </p>
                 <p className="mt-0.5 font-mono text-[11.5px] text-sub">
-                  {company.slug} ｜ {company.area} ｜ {company.hours} ｜ {company.wage}
+                  {company.slug}
+                  {company.industry ? ` ｜ ${company.industry}` : ""} ｜ {company.area} ｜{" "}
+                  {company.hours} ｜ {company.wage}
                   {company.note ? ` ｜ ${company.note}` : ""}
                 </p>
               </div>
@@ -133,6 +137,13 @@ export function CompanyManager({ initialCompanies }: { initialCompanies: Company
           value={form.name}
           onChange={set("name")}
           placeholder="例: Anchor."
+          disabled={saving}
+        />
+        <Field
+          label="業界(一覧の絞り込みに使われます)"
+          value={form.industry}
+          onChange={set("industry")}
+          placeholder="例: IT・SaaS"
           disabled={saving}
         />
         <Field

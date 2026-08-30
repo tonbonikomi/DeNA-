@@ -53,7 +53,7 @@ export function errorResponse(error: unknown): NextResponse<ApiErrorBody> {
   );
 }
 
-/** バリデーションエラーは最初の1件だけ見せる。相談役は原因が1行で分かればよい。 */
+/** バリデーションエラーは最初の1件だけ見せる。原因が1行で分かればよい。 */
 export function firstIssueMessage(error: z.ZodError): string {
   const issue = error.issues[0];
   if (!issue) return "入力内容を確認してください。";

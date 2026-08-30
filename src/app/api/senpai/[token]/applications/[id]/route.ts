@@ -14,7 +14,7 @@ type Context = { params: Promise<{ token: string; id: string }> };
  * 先輩の返事。承認・辞退・面談済み。
  *
  * 承認したときだけ枠を1つ確定させ、その先輩の残り受付数を1減らす。
- * 「受けられないのに候補に出続ける」を防ぐのが目的。
+ * 「受けられないのに一覧に出続ける」を防ぐのが目的。
  */
 export async function PATCH(request: Request, { params }: Context) {
   try {
@@ -50,30 +50,18 @@ export async function PATCH(request: Request, { params }: Context) {
         data: {
           status: decision.status,
           chosenSlot:
-            decision.status === "ACCEPTED" ? decision.chosenSlot : application.chosenSlot,
+            decision.status === "ACCEPTED"
+              ? decision.chosenSlot
+              : application.chosenSlot,
           senpaiReply: decision.senpaiReply,
         },
-        include: { senpai: { include: { company: true } }, consultation: true },
+        include: { senpai: { include: { company: true } }, junior: true },
       });
 
       if (decision.status === "ACCEPTED" && senpai.capacity > 0) {
         await tx.senpai.update({
           where: { id: senpai.id },
           data: { capacity: senpai.capacity - 1 },
-        });
-      }
-
-      // 後輩側の進み具合も一緒に進める。巻き戻しはしない。
-      const nextStatus =
-        decision.status === "ACCEPTED"
-          ? "ACCEPTED"
-          : decision.status === "MET"
-            ? "MET"
-            : null;
-      if (nextStatus) {
-        await tx.consultation.update({
-          where: { id: application.consultationId },
-          data: { status: nextStatus },
         });
       }
 

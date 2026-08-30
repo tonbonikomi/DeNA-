@@ -1,35 +1,12 @@
 import { z } from "zod";
 
+import { SORT_KEYS } from "./rank";
+
 /* ------------------------------------------------------------------ */
 /* ステータス                                                           */
 /* ------------------------------------------------------------------ */
 
-/** 相談のステータス。運用上の並び順どおりに定義している。 */
-export const CONSULTATION_STATUSES = [
-  "NEW",
-  "MATCHED",
-  "APPLIED",
-  "ACCEPTED",
-  "MET",
-  "CLOSED",
-] as const;
-
-export type ConsultationStatus = (typeof CONSULTATION_STATUSES)[number];
-
-export const CONSULTATION_STATUS_LABELS: Record<ConsultationStatus, string> = {
-  NEW: "未マッチ",
-  MATCHED: "候補あり",
-  APPLIED: "申し込み済み",
-  ACCEPTED: "承認された",
-  MET: "面談済み",
-  CLOSED: "完了",
-};
-
-export const consultationStatusSchema = z.enum(CONSULTATION_STATUSES, {
-  error: "ステータスの値が不正です",
-});
-
-/** 申し込みのステータス。 */
+/** 申し込みのステータス。運用上の並び順どおりに定義している。 */
 export const APPLICATION_STATUSES = [
   "PENDING",
   "ACCEPTED",
@@ -78,53 +55,46 @@ export const tokenSchema = z
   .regex(/^[a-z0-9]{16,64}$/, "リンクが正しくありません");
 
 /* ------------------------------------------------------------------ */
-/* 後輩の相談                                                           */
+/* 後輩                                                                 */
 /* ------------------------------------------------------------------ */
 
 /**
- * 相談の全フィールド。既定値を持たせていないのが要点で、
+ * 後輩の全フィールド。既定値を持たせていないのが要点で、
  * これを `.partial()` した PATCH は「本当に空のボディ」を空として弾ける。
  */
-const consultationFields = {
-  studentName: nameField,
-  studentMeta: shortText,
+const juniorFields = {
+  name: nameField,
+  meta: shortText,
   university: tinyText,
   faculty: tinyText,
   grade: tinyText,
   circle: shortText,
   baito: shortText,
   freeTime: shortText,
-  /** ここだけ必須。何を聞きたいか決まっていない相談は、先輩の負担になる。 */
-  wantToKnow: z
-    .string()
-    .trim()
-    .min(1, "聞きたいことを1つは書いてください")
-    .max(500, "聞きたいことが長すぎます"),
-  memo: longText,
+  /** 申し込みフォームの初期値になる。登録時点では空でもよい。 */
+  wantToKnow: shortText.max(500, "聞きたいことが長すぎます"),
   /** 共通の友達をたどるための、友達の名前(カンマ区切りの自由入力)。 */
   friends: longText,
 };
 
-export const consultationInputSchema = z.object({
-  ...consultationFields,
-  studentMeta: consultationFields.studentMeta.default(""),
-  university: consultationFields.university.default(""),
-  faculty: consultationFields.faculty.default(""),
-  grade: consultationFields.grade.default(""),
-  circle: consultationFields.circle.default(""),
-  baito: consultationFields.baito.default(""),
-  freeTime: consultationFields.freeTime.default(""),
-  memo: consultationFields.memo.default(""),
-  friends: consultationFields.friends.default(""),
+export const juniorInputSchema = z.object({
+  ...juniorFields,
+  meta: juniorFields.meta.default(""),
+  university: juniorFields.university.default(""),
+  faculty: juniorFields.faculty.default(""),
+  grade: juniorFields.grade.default(""),
+  circle: juniorFields.circle.default(""),
+  baito: juniorFields.baito.default(""),
+  freeTime: juniorFields.freeTime.default(""),
+  wantToKnow: juniorFields.wantToKnow.default(""),
+  friends: juniorFields.friends.default(""),
 });
 
-export type ConsultationInput = z.infer<typeof consultationInputSchema>;
+export type JuniorInput = z.infer<typeof juniorInputSchema>;
 
-/** PATCH は部分更新。ステータスだけを送ることもできる。 */
-export const consultationPatchSchema = z
-  .object(consultationFields)
+export const juniorPatchSchema = z
+  .object(juniorFields)
   .partial()
-  .extend({ status: consultationStatusSchema.optional() })
   .refine((value) => Object.keys(value).length > 0, {
     message: "更新する項目がありません",
   });
@@ -188,6 +158,7 @@ export const senpaiPatchSchema = z
 const companyFields = {
   slug: slugField,
   name: z.string().trim().min(1, "会社名を入れてください").max(60),
+  industry: tinyText,
   area: shortText.min(1, "勤務地を入れてください"),
   work: shortText.min(1, "仕事内容を入れてください"),
   hours: shortText.min(1, "稼働時間を入れてください"),
@@ -198,6 +169,7 @@ const companyFields = {
 
 export const companyInputSchema = z.object({
   ...companyFields,
+  industry: companyFields.industry.default(""),
   note: companyFields.note.default(""),
   active: companyFields.active.default(true),
 });
@@ -210,6 +182,28 @@ export const companyPatchSchema = z
   .refine((value) => Object.keys(value).length > 0, {
     message: "更新する項目がありません",
   });
+
+/* ------------------------------------------------------------------ */
+/* 一覧の絞り込み                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 先輩一覧のクエリ。URL のクエリ文字列から素直に組み立てられる形にしてある
+ * (絞り込んだ状態のURLをそのまま友達に送れるようにするため)。
+ */
+export const senpaiQuerySchema = z.object({
+  q: shortText.default(""),
+  industry: tinyText.default(""),
+  companyId: tinyText.default(""),
+  /** 共通点かつながりがある先輩だけに絞る。 */
+  closeOnly: z
+    .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
+    .transform((value) => value === true || value === "true" || value === "1")
+    .default(false),
+  sort: z.enum(SORT_KEYS).default("closeness"),
+});
+
+export type SenpaiQuery = z.infer<typeof senpaiQuerySchema>;
 
 /* ------------------------------------------------------------------ */
 /* 申し込み                                                             */
@@ -242,39 +236,3 @@ export const applicationDecisionSchema = z
   );
 
 export type ApplicationDecision = z.infer<typeof applicationDecisionSchema>;
-
-/* ------------------------------------------------------------------ */
-/* AI の出力                                                            */
-/* ------------------------------------------------------------------ */
-
-/**
- * AI に生成させる構造。これがそのまま structured output のスキーマになる。
- *
- * 文字数の上限はプロンプトでも指示しているが、破られたときに UI が崩れないよう
- * スキーマ側でも押さえている(超過分はサーバー側で切り詰める)。
- */
-export const matchCandidateSchema = z.object({
-  senpai_slug: z
-    .string()
-    .describe("選んだ先輩の slug。候補リストの中からそのまま1つ"),
-  reason: z
-    .string()
-    .describe("後輩に見せる「なぜこの人か」。共通点に触れる。80字以内"),
-  questions: z
-    .array(z.string())
-    .describe("この先輩にこそ聞くとよい質問。ちょうど3つ、各30字以内"),
-  dm_draft: z
-    .string()
-    .describe("後輩がそのまま送れる申し込み文。150字以内"),
-});
-
-export const matchOutputSchema = z.object({
-  candidates: z
-    .array(matchCandidateSchema)
-    .describe("おすすめ順の先輩。1〜3人まで。多くしない"),
-  caution: z
-    .string()
-    .describe("後輩に一つだけ伝えておくこと。40字以内"),
-});
-
-export type MatchOutput = z.infer<typeof matchOutputSchema>;

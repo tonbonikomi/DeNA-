@@ -1,15 +1,13 @@
 import type {
   Application,
   Company,
-  Consultation,
-  MatchCandidate,
-  MatchRun,
+  Junior,
   Senpai,
 } from "@/generated/prisma/client";
 import { z } from "zod";
 
-import { connectionLabel, type Degree } from "./graph";
-import type { ApplicationStatus, ConsultationStatus } from "./schemas";
+import { connectionLabel, DEGREE_NONE, type Degree } from "./graph";
+import type { ApplicationStatus } from "./schemas";
 
 /* ------------------------------------------------------------------ */
 /* 企業                                                                 */
@@ -20,6 +18,7 @@ export interface CompanyDTO {
   id: string;
   slug: string;
   name: string;
+  industry: string;
   area: string;
   work: string;
   hours: string;
@@ -33,6 +32,7 @@ export function toCompanyDTO(company: Company): CompanyDTO {
     id: company.id,
     slug: company.slug,
     name: company.name,
+    industry: company.industry,
     area: company.area,
     work: company.work,
     hours: company.hours,
@@ -47,7 +47,7 @@ export function toCompanyDTO(company: Company): CompanyDTO {
 /* ------------------------------------------------------------------ */
 
 /**
- * 後輩にも見せる先輩プロフィール。
+ * 一覧とプロフィールに出す先輩。
  * `token` は本人の受付箱を開く鍵なので、この形には絶対に入れない。
  */
 export interface SenpaiDTO {
@@ -96,6 +96,26 @@ export function toSenpaiDTO(senpai: SenpaiWithCompany): SenpaiDTO {
   };
 }
 
+/**
+ * 一覧に並ぶ1行。先輩そのものに、後輩から見た「近さ」を添えた形。
+ *
+ * 近さは後輩ごとに変わるので Senpai には持たせず、一覧を組むときに算出する。
+ */
+export interface SenpaiListItemDTO {
+  senpai: SenpaiDTO;
+  /** サーバー側で照合した共通点。AI の推測は入っていない。 */
+  traits: string[];
+  /** 共通の友達の名前。 */
+  mutuals: string[];
+  degree: Degree;
+  /** 「三上さんが共通の友達」のような1行。 */
+  connection: string;
+  /** 並び替えに使ったスコア。画面には出さない。 */
+  score: number;
+  /** すでに申し込み済みならその状態。カードのボタンが切り替わる。 */
+  appliedStatus: ApplicationStatus | null;
+}
+
 /* ------------------------------------------------------------------ */
 /* JSON 列                                                              */
 /* ------------------------------------------------------------------ */
@@ -106,82 +126,21 @@ const stringArraySchema = z.array(z.string());
  * SQLite に文字列で入れた JSON を安全にほどく。
  * 壊れた行があっても一覧全体が 500 にならないよう、空配列に落とす。
  */
-function parseJsonColumn<T>(raw: string, schema: z.ZodType<T>, fallback: T): T {
+export function parseStringArray(raw: string): string[] {
   try {
-    const result = schema.safeParse(JSON.parse(raw));
-    return result.success ? result.data : fallback;
+    const result = stringArraySchema.safeParse(JSON.parse(raw));
+    return result.success ? result.data : [];
   } catch {
-    return fallback;
+    return [];
   }
 }
 
-export function parseStringArray(raw: string): string[] {
-  return parseJsonColumn(raw, stringArraySchema, []);
-}
-
-/* ------------------------------------------------------------------ */
-/* マッチ結果                                                           */
-/* ------------------------------------------------------------------ */
-
-export interface CandidateDTO {
-  id: string;
-  rank: number;
-  senpai: SenpaiDTO;
-  reason: string;
-  dmDraft: string;
-  questions: string[];
-  /** サーバー側で算出した共通点バッジ。AI の推測は入っていない。 */
-  traits: string[];
-  /** 共通の友達の名前。 */
-  mutuals: string[];
-  degree: Degree;
-  /** 「まなみさんが共通の友達」のような1行。 */
-  connection: string;
-}
-
-export type CandidateWithSenpai = MatchCandidate & { senpai: SenpaiWithCompany };
-
-export function toCandidateDTO(candidate: CandidateWithSenpai): CandidateDTO {
-  const mutuals = parseStringArray(candidate.mutualsJson);
-  const degree = clampDegree(candidate.degree);
-  return {
-    id: candidate.id,
-    rank: candidate.rank,
-    senpai: toSenpaiDTO(candidate.senpai),
-    reason: candidate.reason,
-    dmDraft: candidate.dmDraft,
-    questions: parseStringArray(candidate.questionsJson),
-    traits: parseStringArray(candidate.traitsJson),
-    mutuals,
-    degree,
-    connection: connectionLabel(degree, mutuals),
-  };
-}
-
 /** DB に想定外の値が入っていても UI が落ちないようにする。 */
-function clampDegree(value: number): Degree {
-  return value === 0 || value === 1 ? value : 2;
+export function clampDegree(value: number): Degree {
+  return value === 0 || value === 1 ? value : DEGREE_NONE;
 }
 
-export interface MatchRunDTO {
-  id: string;
-  caution: string;
-  candidates: CandidateDTO[];
-  model: string;
-  createdAt: string;
-}
-
-export type RunWithCandidates = MatchRun & { candidates: CandidateWithSenpai[] };
-
-export function toMatchRunDTO(run: RunWithCandidates): MatchRunDTO {
-  return {
-    id: run.id,
-    caution: run.caution,
-    candidates: run.candidates.map(toCandidateDTO),
-    model: run.model,
-    createdAt: run.createdAt.toISOString(),
-  };
-}
+export { connectionLabel };
 
 /* ------------------------------------------------------------------ */
 /* 申し込み                                                             */
@@ -212,27 +171,27 @@ export interface ApplicationDTO {
 
 export type ApplicationWithRelations = Application & {
   senpai: SenpaiWithCompany;
-  consultation?: Consultation;
+  junior?: Junior;
 };
 
 export function toApplicationDTO(
   application: ApplicationWithRelations,
   options: { includeFrom?: boolean } = {},
 ): ApplicationDTO {
-  const consultation = options.includeFrom ? application.consultation : undefined;
+  const junior = options.includeFrom ? application.junior : undefined;
   return {
     id: application.id,
     senpai: toSenpaiDTO(application.senpai),
-    from: consultation
+    from: junior
       ? {
-          name: consultation.studentName,
-          meta: consultation.studentMeta,
-          university: consultation.university,
-          faculty: consultation.faculty,
-          grade: consultation.grade,
-          circle: consultation.circle,
-          baito: consultation.baito,
-          freeTime: consultation.freeTime,
+          name: junior.name,
+          meta: junior.meta,
+          university: junior.university,
+          faculty: junior.faculty,
+          grade: junior.grade,
+          circle: junior.circle,
+          baito: junior.baito,
+          freeTime: junior.freeTime,
         }
       : null,
     wantToKnow: application.wantToKnow,
@@ -246,14 +205,14 @@ export function toApplicationDTO(
 }
 
 /* ------------------------------------------------------------------ */
-/* 相談                                                                 */
+/* 後輩                                                                 */
 /* ------------------------------------------------------------------ */
 
-export interface ConsultationDTO {
+export interface JuniorDTO {
   id: string;
   token: string;
-  studentName: string;
-  studentMeta: string;
+  name: string;
+  meta: string;
   university: string;
   faculty: string;
   grade: string;
@@ -261,43 +220,31 @@ export interface ConsultationDTO {
   baito: string;
   freeTime: string;
   wantToKnow: string;
-  memo: string;
-  status: ConsultationStatus;
   createdAt: string;
   updatedAt: string;
-  /** 直近の生成結果。まだ生成していなければ null。 */
-  latestRun: MatchRunDTO | null;
-  /** すでに申し込んだぶん。候補カードの二重申し込み防止にも使う。 */
   applications: ApplicationDTO[];
 }
 
-export type ConsultationWithRelations = Consultation & {
-  runs: RunWithCandidates[];
+export type JuniorWithApplications = Junior & {
   applications: ApplicationWithRelations[];
 };
 
-export function toConsultationDTO(
-  consultation: ConsultationWithRelations,
-): ConsultationDTO {
-  const latest = consultation.runs[0];
+export function toJuniorDTO(junior: JuniorWithApplications): JuniorDTO {
   return {
-    id: consultation.id,
-    token: consultation.token,
-    studentName: consultation.studentName,
-    studentMeta: consultation.studentMeta,
-    university: consultation.university,
-    faculty: consultation.faculty,
-    grade: consultation.grade,
-    circle: consultation.circle,
-    baito: consultation.baito,
-    freeTime: consultation.freeTime,
-    wantToKnow: consultation.wantToKnow,
-    memo: consultation.memo,
-    status: consultation.status as ConsultationStatus,
-    createdAt: consultation.createdAt.toISOString(),
-    updatedAt: consultation.updatedAt.toISOString(),
-    latestRun: latest ? toMatchRunDTO(latest) : null,
-    applications: consultation.applications.map((application) =>
+    id: junior.id,
+    token: junior.token,
+    name: junior.name,
+    meta: junior.meta,
+    university: junior.university,
+    faculty: junior.faculty,
+    grade: junior.grade,
+    circle: junior.circle,
+    baito: junior.baito,
+    freeTime: junior.freeTime,
+    wantToKnow: junior.wantToKnow,
+    createdAt: junior.createdAt.toISOString(),
+    updatedAt: junior.updatedAt.toISOString(),
+    applications: junior.applications.map((application) =>
       toApplicationDTO(application),
     ),
   };
@@ -310,17 +257,7 @@ export function toConsultationDTO(
 const senpaiInclude = { company: true } as const;
 
 /** 一覧・詳細で常に同じ形を返すための include 句。 */
-export const consultationInclude = {
-  runs: {
-    include: {
-      candidates: {
-        include: { senpai: { include: senpaiInclude } },
-        orderBy: { rank: "asc" },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 1,
-  },
+export const juniorInclude = {
   applications: {
     include: { senpai: { include: senpaiInclude } },
     orderBy: { createdAt: "desc" },
@@ -331,7 +268,7 @@ export const consultationInclude = {
 export const senpaiInboxInclude = {
   company: true,
   applications: {
-    include: { senpai: { include: senpaiInclude }, consultation: true },
+    include: { senpai: { include: senpaiInclude }, junior: true },
     orderBy: { createdAt: "desc" },
   },
 } as const;

@@ -21,27 +21,21 @@ const zenMaruGothic = Zen_Maru_Gothic({
 });
 
 export const metadata: Metadata = {
-  title: "ひとことインターン — 友達の友達に、インターンの話を聞く",
+  title: "センパイマッチャー — インターン中の学生に話を聞く",
   description:
-    "実際に長期インターンをしている先輩のうち、あなたと属性の近い人だけを3人まで紹介します。",
+    "いま実際に長期インターンをしている学生に、15分だけ話を聞かせてもらうためのマッチングサービス。",
 };
 
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html
-      lang="ja"
-      className={`${notoSansJP.variable} ${zenMaruGothic.variable}`}
-    >
+    <html lang="ja" className={`${notoSansJP.variable} ${zenMaruGothic.variable}`}>
       <body className="min-h-screen">
         <header className="flex flex-wrap items-baseline gap-3 bg-ink px-5 py-3.5 text-bg">
           <Link href="/" className="font-display text-[17px] font-black">
-            ひとことインターン
+            センパイマッチャー
           </Link>
-          <span className="text-xs opacity-75">
-            友達の友達に、インターンの話を聞く
-          </span>
           <nav className="ml-auto flex items-center gap-4 text-xs">
             <Link href="/" className="opacity-75 hover:opacity-100">
               話を聞きたい
@@ -49,13 +43,16 @@ export default function RootLayout({
             <Link href="/senpai" className="opacity-75 hover:opacity-100">
               先輩として登録
             </Link>
+            <Link href="/admin" className="opacity-75 hover:opacity-100">
+              運営
+            </Link>
           </nav>
         </header>
         {children}
         <footer className="px-4 py-9 text-center text-[11px] leading-relaxed text-sub">
-          ひとことインターン — 京大マーケティング研究所 2days プロトタイプ(D班)
+          センパイマッチャー
           <br />
-          候補を増やさないことが価値。多くても3人しか出しません
+          求人票に出ないことを、やっている人から直接聞く
         </footer>
       </body>
     </html>

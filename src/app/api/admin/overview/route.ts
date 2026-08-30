@@ -2,12 +2,7 @@ import { NextResponse } from "next/server";
 
 import { errorResponse } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import {
-  consultationInclude,
-  toCompanyDTO,
-  toConsultationDTO,
-  toSenpaiDTO,
-} from "@/lib/dto";
+import { juniorInclude, toCompanyDTO, toJuniorDTO, toSenpaiDTO } from "@/lib/dto";
 
 export const dynamic = "force-dynamic";
 
@@ -19,24 +14,21 @@ export const dynamic = "force-dynamic";
  */
 export async function GET() {
   try {
-    const [consultations, senpais, companies] = await Promise.all([
-      prisma.consultation.findMany({
-        include: consultationInclude,
+    const [juniors, senpais, companies] = await Promise.all([
+      prisma.junior.findMany({
+        include: juniorInclude,
         orderBy: { updatedAt: "desc" },
         take: 200,
       }),
       prisma.senpai.findMany({
-        include: {
-          company: true,
-          _count: { select: { applications: true } },
-        },
+        include: { company: true, _count: { select: { applications: true } } },
         orderBy: [{ accepting: "desc" }, { createdAt: "desc" }],
       }),
       prisma.company.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
     ]);
 
     return NextResponse.json({
-      consultations: consultations.map(toConsultationDTO),
+      juniors: juniors.map(toJuniorDTO),
       senpais: senpais.map((senpai) => ({
         ...toSenpaiDTO(senpai),
         token: senpai.token,
