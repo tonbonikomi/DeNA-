@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Noto_Sans_JP, Zen_Maru_Gothic } from "next/font/google";
 import Link from "next/link";
 
-import "./globals.css";
+import "@/styles/globals.css";
 
 // next/font がビルド時にダウンロードして自前で配信する。
 // 外部リクエストが減り、フォント差し替えによるレイアウトシフトも起きない。
