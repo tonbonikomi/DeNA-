@@ -19,3 +19,7 @@ prisma/migrations/dev.db*
 npm-debug.log*
 
 src/generated/
+
+# Next.js が dev 起動時に自動生成する
+AGENTS.md
+CLAUDE.md

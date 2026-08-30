@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * 相談役コンソールは学生に見せない裏側の画面なので、CONSOLE_PASSWORD が
- * 設定されていれば全ページ・全 API を HTTP Basic 認証で塞ぐ。
- * 未設定ならローカル開発として素通しする。
+ * 学生(後輩・先輩)が触る画面はログイン無しで開ける必要があるので、
+ * Basic 認証で塞ぐのは運営コンソール `/admin` とその API だけにしている。
+ * 後輩の結果ページと先輩の受付箱は、URL に載る秘密のトークンで守る。
+ *
+ * CONSOLE_PASSWORD が未設定ならローカル開発として素通しする。
  */
 export default function proxy(request: NextRequest) {
   const password = process.env.CONSOLE_PASSWORD?.trim();
@@ -43,5 +45,5 @@ function timingSafeEqual(a: string, b: string): boolean {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/admin/:path*", "/admin", "/api/admin/:path*"],
 };

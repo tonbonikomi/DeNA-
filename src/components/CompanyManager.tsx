@@ -34,7 +34,7 @@ export function CompanyManager({ initialCompanies }: { initialCompanies: Company
     setSaving(true);
     setError("");
     try {
-      const { company } = await apiFetch<{ company: CompanyDTO }>("/api/companies", {
+      const { company } = await apiFetch<{ company: CompanyDTO }>("/api/admin/companies", {
         method: "POST",
         body: JSON.stringify({ ...form, active: true }),
       });
@@ -52,7 +52,7 @@ export function CompanyManager({ initialCompanies }: { initialCompanies: Company
     setError("");
     try {
       const { company: updated } = await apiFetch<{ company: CompanyDTO }>(
-        `/api/companies/${company.id}`,
+        `/api/admin/companies/${company.id}`,
         { method: "PATCH", body: JSON.stringify({ active: !company.active }) },
       );
       setCompanies((current) =>
@@ -71,11 +71,12 @@ export function CompanyManager({ initialCompanies }: { initialCompanies: Company
     <div className="mx-auto grid max-w-5xl gap-6 px-4 py-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <section className="flex flex-col gap-3">
         <h2 className="section-label">
-          候補企業プール(有効 {activeCount} / 全 {companies.length} 社)
+          インターン先マスタ(有効 {activeCount} / 全 {companies.length} 社)
         </h2>
         <p className="text-xs leading-relaxed text-sub">
-          AI に渡すのは「有効」な企業だけです。一度でも紹介した企業は削除できず、
-          無効にして紹介を止めます(過去の相談履歴を欠けさせないため)。
+          先輩が登録するときに選ぶ一覧です。「有効」な企業だけが選択肢に出ます。
+          先輩が紐づいている企業は削除できず、無効化になります
+          (プロフィールから会社の情報が消えないようにするため)。
         </p>
 
         <ErrorBanner message={error} />
@@ -106,7 +107,7 @@ export function CompanyManager({ initialCompanies }: { initialCompanies: Company
                 onClick={() => toggleActive(company)}
                 disabled={busyId === company.id}
               >
-                {company.active ? "紹介を止める" : "紹介を再開"}
+                {company.active ? "選択肢から外す" : "選択肢に戻す"}
               </button>
             </li>
           ))}
@@ -121,7 +122,7 @@ export function CompanyManager({ initialCompanies }: { initialCompanies: Company
       <form onSubmit={add} className="card flex h-fit flex-col gap-2.5 p-4">
         <h2 className="text-[13px] font-bold">企業を追加</h2>
         <Field
-          label="slug(AIが参照するID・英小文字)"
+          label="slug(内部ID・英小文字)"
           value={form.slug}
           onChange={set("slug")}
           placeholder="例: anchor"

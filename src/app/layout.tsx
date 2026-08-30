@@ -21,10 +21,9 @@ const zenMaruGothic = Zen_Maru_Gothic({
 });
 
 export const metadata: Metadata = {
-  title: "ひとことインターン — 相談役コンソール",
+  title: "ひとことインターン — 友達の友達に、インターンの話を聞く",
   description:
-    "後輩から届いた「ちょっと興味ある」に、候補1社ぶんの返信文で返すための裏側の画面。",
-  robots: { index: false, follow: false },
+    "実際に長期インターンをしている先輩のうち、あなたと属性の近い人だけを3人まで紹介します。",
 };
 
 export default function RootLayout({
@@ -41,22 +40,22 @@ export default function RootLayout({
             ひとことインターン
           </Link>
           <span className="text-xs opacity-75">
-            相談役コンソール — 学生には見えない裏側の画面
+            友達の友達に、インターンの話を聞く
           </span>
           <nav className="ml-auto flex items-center gap-4 text-xs">
             <Link href="/" className="opacity-75 hover:opacity-100">
-              相談
+              話を聞きたい
             </Link>
-            <Link href="/companies" className="opacity-75 hover:opacity-100">
-              企業プール
+            <Link href="/senpai" className="opacity-75 hover:opacity-100">
+              先輩として登録
             </Link>
           </nav>
         </header>
         {children}
-        <footer className="px-4 py-9 text-center text-[11px] text-sub">
+        <footer className="px-4 py-9 text-center text-[11px] leading-relaxed text-sub">
           ひとことインターン — 京大マーケティング研究所 2days プロトタイプ(D班)
           <br />
-          AIは学生ではなく、相談された側が使う
+          候補を増やさないことが価値。多くても3人しか出しません
         </footer>
       </body>
     </html>

@@ -1,57 +1,65 @@
 import { describe, expect, it } from "vitest";
 
-import { buildBasicsMessage, clamp, initial, orPlaceholder } from "@/lib/format";
+import { buildQuestionsMessage, buildTrustLine, clamp, initial, orPlaceholder } from "@/lib/format";
 
-describe("buildBasicsMessage", () => {
-  it("formats Q&A pairs into a sendable DM", () => {
-    const text = buildBasicsMessage([
-      { q: "バイトと何が違う?", a: "決まった作業じゃなくて、考えるところからやる感じ。" },
-      { q: "途中でやめられる?", a: "やめられる。テスト期間だけ休む人も普通にいるよ。" },
-    ]);
-
-    expect(text).toContain("Q. バイトと何が違う?");
-    expect(text).toContain("→ 決まった作業じゃなくて");
-    expect(text.startsWith("あと、よく聞かれる疑問だけ先に答えとくね!")).toBe(true);
-    expect(text.endsWith("他にも気になることあったら普通に聞いて〜")).toBe(true);
+describe("buildQuestionsMessage", () => {
+  it("lists the questions under a lead-in line", () => {
+    expect(buildQuestionsMessage(["選考どうだった?", "週何時間?"])).toBe(
+      "聞きたいのはこのあたりです!\n・選考どうだった?\n・週何時間?",
+    );
   });
 
-  it("returns an empty string when there is nothing to explain", () => {
-    expect(buildBasicsMessage([])).toBe("");
+  it("returns an empty string when there is nothing to ask", () => {
+    expect(buildQuestionsMessage([])).toBe("");
+    expect(buildQuestionsMessage(["  "])).toBe("");
+  });
+});
+
+describe("buildTrustLine", () => {
+  it("joins badges and the connection into one line", () => {
+    expect(buildTrustLine(["同じ経済学部", "1コ上"], "直接の友達")).toBe(
+      "同じ経済学部 / 1コ上 / 直接の友達",
+    );
+  });
+
+  it("skips blanks instead of leaving dangling separators", () => {
+    expect(buildTrustLine([], "直接の友達")).toBe("直接の友達");
+    expect(buildTrustLine(["同じ学部"], "")).toBe("同じ学部");
   });
 });
 
 describe("orPlaceholder", () => {
-  it.each([
-    ["", "(未入力)"],
-    ["   ", "(未入力)"],
-    [undefined, "(未入力)"],
-    [null, "(未入力)"],
-    [" テニサー 週2 ", "テニサー 週2"],
-  ])("maps %p to %p", (input, expected) => {
-    expect(orPlaceholder(input)).toBe(expected);
+  it.each([undefined, null, "", "   "])("replaces %p", (value) => {
+    expect(orPlaceholder(value)).toBe("(未入力)");
+  });
+
+  it("keeps a real value, trimmed", () => {
+    expect(orPlaceholder("  週10h ")).toBe("週10h");
   });
 });
 
 describe("initial", () => {
   it("takes the first character", () => {
-    expect(initial("まなみ")).toBe("ま");
+    expect(initial("三上")).toBe("三");
   });
 
-  it("does not split a surrogate pair", () => {
-    expect(initial("🐣たろう")).toBe("🐣");
+  it("does not split an emoji in half", () => {
+    expect(initial("😀まなみ")).toBe("😀");
   });
 
   it("falls back for an empty name", () => {
-    expect(initial("   ")).toBe("?");
+    expect(initial("  ")).toBe("?");
   });
 });
 
 describe("clamp", () => {
   it("leaves short text alone", () => {
-    expect(clamp("みじかい", 10)).toBe("みじかい");
+    expect(clamp("短い", 10)).toBe("短い");
   });
 
-  it("truncates with an ellipsis", () => {
-    expect(clamp("あいうえおかきくけこ", 5)).toBe("あいうえ…");
+  it("marks truncation with an ellipsis and respects the limit", () => {
+    const result = clamp("あ".repeat(20), 10);
+    expect(result).toHaveLength(10);
+    expect(result.endsWith("…")).toBe(true);
   });
 });

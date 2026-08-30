@@ -40,12 +40,12 @@ export async function DELETE(_request: Request, { params }: Context) {
 
     const company = await prisma.company.findUnique({
       where: { id },
-      include: { _count: { select: { matches: true } } },
+      include: { _count: { select: { senpais: true } } },
     });
     if (!company) throw errors.notFound("企業");
 
-    // 紹介済みの企業を消すと過去の相談履歴の中身が欠けるので、無効化に倒す。
-    if (company._count.matches > 0) {
+    // 先輩が紐づいている企業を消すとプロフィールが欠けるので、無効化に倒す。
+    if (company._count.senpais > 0) {
       const updated = await prisma.company.update({
         where: { id },
         data: { active: false },

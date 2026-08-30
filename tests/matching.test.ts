@@ -1,141 +1,111 @@
 import { describe, expect, it } from "vitest";
 
 import { AppError } from "@/lib/errors";
-import { normalizeOutput, resolveCompany } from "@/lib/matching";
-import { buildUserPrompt, type PromptCompany } from "@/lib/prompt";
-import { matchOutputSchema } from "@/lib/schemas";
+import { MAX_CANDIDATES, normalizeOutput, resolveSenpai } from "@/lib/matching";
+import type { PromptSenpai } from "@/lib/prompt";
 
-const COMPANIES: PromptCompany[] = [
-  {
-    slug: "anchor",
-    name: "Anchor.",
-    area: "京都・リモート可",
-    work: "SNSマーケ",
-    hours: "週8h〜",
-    wage: "時給1,200円",
-    note: "未経験前提",
-  },
-  {
-    slug: "manabiba",
-    name: "まなびば",
-    area: "大阪・週1出社",
-    work: "営業同行",
-    hours: "週6h〜",
-    wage: "時給1,150円",
-    note: "",
-  },
-];
+function senpai(slug: string): PromptSenpai {
+  return {
+    slug,
+    name: slug,
+    university: "京都大学",
+    faculty: "経済学部",
+    grade: "4回生",
+    circle: "",
+    baito: "",
+    companyName: "Anchor.",
+    companyArea: "京都",
+    role: "SNSマーケ",
+    since: "",
+    weeklyHours: "",
+    selection: "",
+    headline: "",
+    canTell: "両立の仕方",
+    wantBack: "",
+  };
+}
 
-describe("resolveCompany", () => {
-  it("resolves a slug from the pool", () => {
-    expect(resolveCompany("manabiba", COMPANIES).name).toBe("まなびば");
-  });
+const POOL = [senpai("s-mikami"), senpai("s-sakura"), senpai("s-okouchi")];
 
-  it("tolerates whitespace and casing", () => {
-    expect(resolveCompany("  Anchor  ", COMPANIES).slug).toBe("anchor");
-  });
-
-  it("fails loudly instead of silently picking the first company", () => {
-    // 「候補は1社だけ」が商品の核なので、黙って別の企業に差し替えない。
-    expect(() => resolveCompany("does-not-exist", COMPANIES)).toThrowError(AppError);
-    try {
-      resolveCompany("does-not-exist", COMPANIES);
-    } catch (error) {
-      expect((error as AppError).code).toBe("unknown_company");
-      expect((error as AppError).status).toBe(502);
-    }
-  });
-});
+function candidate(slug: string, overrides: Partial<{ reason: string; questions: string[]; dm: string }> = {}) {
+  return {
+    senpai_slug: slug,
+    reason: overrides.reason ?? "同じ学部だから",
+    questions: overrides.questions ?? ["選考どうだった?", "週何時間?", "しんどい?"],
+    dm_draft: overrides.dm ?? "はじめまして!",
+  };
+}
 
 describe("normalizeOutput", () => {
-  it("trims, clamps and keeps at most three basics", () => {
-    const normalized = normalizeOutput({
-      company_slug: "  anchor  ",
-      reason: "あ".repeat(200),
-      dm_reply: "  返信文  ",
-      caution: "い".repeat(90),
-      basics: [
-        { q: "う".repeat(40), a: "え".repeat(200) },
-        { q: "q2", a: "a2" },
-        { q: "q3", a: "a3" },
-        { q: "q4", a: "a4" },
+  it("keeps at most three candidates", () => {
+    const output = normalizeOutput({
+      candidates: [
+        candidate("a"),
+        candidate("b"),
+        candidate("c"),
+        candidate("d"),
       ],
+      caution: "",
     });
-
-    expect(normalized.company_slug).toBe("anchor");
-    expect(normalized.reason).toHaveLength(100);
-    expect(normalized.dm_reply).toBe("返信文");
-    expect(normalized.caution).toHaveLength(60);
-    expect(normalized.basics).toHaveLength(3);
-    expect(normalized.basics[0]?.q).toHaveLength(24);
-    expect(normalized.basics[0]?.a).toHaveLength(120);
+    expect(output.candidates).toHaveLength(MAX_CANDIDATES);
+    expect(output.candidates.map((c) => c.senpai_slug)).toEqual(["a", "b", "c"]);
   });
 
-  it("drops basics that came back empty", () => {
-    const normalized = normalizeOutput({
-      company_slug: "anchor",
-      reason: "r",
-      dm_reply: "d",
-      caution: "c",
-      basics: [
-        { q: "  ", a: "答え" },
-        { q: "疑問", a: "答え" },
-      ],
+  it("drops a senpai the model listed twice", () => {
+    const output = normalizeOutput({
+      candidates: [candidate("s-mikami"), candidate("S-MIKAMI"), candidate("s-sakura")],
+      caution: "",
     });
+    expect(output.candidates.map((c) => c.senpai_slug)).toEqual([
+      "s-mikami",
+      "s-sakura",
+    ]);
+  });
 
-    expect(normalized.basics).toEqual([{ q: "疑問", a: "答え" }]);
+  it("truncates overlong text instead of letting the UI break", () => {
+    const output = normalizeOutput({
+      candidates: [
+        candidate("a", { reason: "あ".repeat(300), questions: ["い".repeat(100)] }),
+      ],
+      caution: "う".repeat(300),
+    });
+    expect(output.candidates[0]?.reason).toHaveLength(100);
+    expect(output.candidates[0]?.questions[0]).toHaveLength(40);
+    expect(output.caution).toHaveLength(60);
+  });
+
+  it("keeps at most three questions and drops empty ones", () => {
+    const output = normalizeOutput({
+      candidates: [
+        candidate("a", { questions: ["  ", "選考は?", "稼働は?", "辞めた?", "続く?"] }),
+      ],
+      caution: "",
+    });
+    expect(output.candidates[0]?.questions).toEqual(["選考は?", "稼働は?", "辞めた?"]);
+  });
+
+  it("drops a candidate whose slug is blank", () => {
+    const output = normalizeOutput({
+      candidates: [candidate("   "), candidate("s-sakura")],
+      caution: "",
+    });
+    expect(output.candidates.map((c) => c.senpai_slug)).toEqual(["s-sakura"]);
   });
 });
 
-describe("buildUserPrompt", () => {
-  const student = {
-    studentName: "まなみ",
-    dmText: "ちょっと興味あるかも",
-    circle: "テニサー 週2",
-    baito: "",
-    freeTime: "週8時間くらい",
-    memo: "",
-  };
+describe("resolveSenpai", () => {
+  it("resolves a slug regardless of case and padding", () => {
+    expect(resolveSenpai("  S-Sakura ", POOL).slug).toBe("s-sakura");
+  });
 
-  it("includes every company slug so the model can only pick from the pool", () => {
-    const prompt = buildUserPrompt({
-      student,
-      companies: COMPANIES,
-      slots: ["8/31(月) 12:15〜12:30"],
-    });
-
-    for (const company of COMPANIES) {
-      expect(prompt).toContain(`slug: ${company.slug}`);
+  it("fails loudly instead of silently substituting someone else", () => {
+    // 別の先輩にすり替えて返すと、根拠のない紹介がそのまま後輩に届く。
+    expect(() => resolveSenpai("s-unknown", POOL)).toThrow(AppError);
+    try {
+      resolveSenpai("s-unknown", POOL);
+    } catch (error) {
+      expect((error as AppError).code).toBe("unknown_senpai");
+      expect((error as AppError).status).toBe(502);
     }
-  });
-
-  it("marks blank answers rather than leaving holes in the prompt", () => {
-    const prompt = buildUserPrompt({ student, companies: COMPANIES, slots: [] });
-
-    expect(prompt).toContain("バイト: (未入力)");
-    expect(prompt).toContain("メモ: (特になし)");
-    expect(prompt).toContain("部活・サークル: テニサー 週2");
-  });
-
-  it("passes the interview slots through verbatim", () => {
-    const prompt = buildUserPrompt({
-      student,
-      companies: COMPANIES,
-      slots: ["8/31(月) 12:15〜12:30", "9/1(火) 21:00〜21:15"],
-    });
-
-    expect(prompt).toContain("8/31(月) 12:15〜12:30 / 9/1(火) 21:00〜21:15");
-  });
-});
-
-describe("matchOutputSchema", () => {
-  it("rejects a payload missing the chosen company", () => {
-    const result = matchOutputSchema.safeParse({
-      reason: "r",
-      dm_reply: "d",
-      caution: "c",
-      basics: [],
-    });
-    expect(result.success).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 
 import { PrismaClient } from "../src/generated/prisma/client";
+import { normalizePersonKey } from "../src/lib/graph";
 
 const prisma = new PrismaClient({
   adapter: new PrismaBetterSqlite3({
@@ -57,24 +58,67 @@ const COMPANIES = [
   },
 ];
 
-const CONSULTATIONS = [
+/**
+ * 初期の先輩。token は開発用に読める固定値にしてある
+ * (本番の登録では 16 バイトのランダム値が発行される)。
+ */
+const SENPAIS = [
   {
-    studentName: "まなみ",
-    studentMeta: "経済3回・テニサー",
-    dmText: "そういえば三上くんインターンしてたよね?うちもちょっと興味あるかも笑",
-    circle: "テニスサークル 週2",
-    baito: "塾講師 週3",
-    freeTime: "週8時間くらい",
-    memo: "マーケっぽいことが気になると言っていた",
+    slug: "s-mikami",
+    token: "dev0000000000000000000000mikami",
+    name: "三上",
+    university: "京都大学",
+    faculty: "経済学部",
+    grade: "4回生",
+    circle: "テニスサークル",
+    baito: "塾講師",
+    companySlug: "anchor",
+    role: "SNSマーケ",
+    since: "2回の春から",
+    weeklyHours: "週10h",
+    selection: "面接1回だけ。志望動機より、週に何時間動けるかを聞かれた",
+    headline: "意識高くないけど2年続いてます",
+    canTell: "サークルとの両立の仕方、実際の1週間の使い方",
+    wantBack: "よかったら同じ学部の友達にも紹介してほしい",
+    friends: ["まなみ", "大河内", "さくら"],
   },
   {
-    studentName: "大河内",
-    studentMeta: "2回・サッカー部",
-    dmText: "この前言ってたインターンってやつ、ちょっと気になってます",
-    circle: "サッカー部 週4",
-    baito: "飲食 週2",
-    freeTime: "週6時間くらい",
-    memo: "自分から動くタイプではない。誘われて動く",
+    slug: "s-sakura",
+    token: "dev0000000000000000000000sakura",
+    name: "さくら",
+    university: "京都大学",
+    faculty: "文学部",
+    grade: "3回生",
+    circle: "軽音サークル",
+    baito: "カフェ",
+    companySlug: "career-tsugumi",
+    role: "キャリア面談の運営",
+    since: "3回の春から",
+    weeklyHours: "週6h",
+    selection: "面接なし。1時間の面談で「まず1ヶ月やってみる?」と言われた",
+    headline: "週6hでも十分やれてます",
+    canTell: "文系でも入れるインターンの探し方、辞めどきの決め方",
+    wantBack: "",
+    friends: ["まなみ", "三上"],
+  },
+  {
+    slug: "s-okouchi",
+    token: "dev000000000000000000000okouchi",
+    name: "大河内",
+    university: "京都大学",
+    faculty: "工学部",
+    grade: "3回生",
+    circle: "サッカー部",
+    baito: "飲食",
+    companySlug: "kotonoha-saas",
+    role: "カスタマーサクセス補助",
+    since: "2回の秋から",
+    weeklyHours: "週12h",
+    selection: "エントリーシートあり。書くのは大変だったが面接は雑談だった",
+    headline: "部活と両立してます",
+    canTell: "体育会と両立するときの時間の作り方、リモートの実際",
+    wantBack: "部活の後輩にも声をかけてくれると嬉しい",
+    friends: ["三上", "ゆうた"],
   },
 ];
 
@@ -87,15 +131,46 @@ async function main() {
     });
   }
 
-  // 相談は slug のような自然キーを持たないので、空のときだけ入れる。
-  const existing = await prisma.consultation.count();
-  if (existing === 0) {
-    await prisma.consultation.createMany({ data: CONSULTATIONS });
+  for (const { companySlug, friends, ...profile } of SENPAIS) {
+    const company = await prisma.company.findUniqueOrThrow({
+      where: { slug: companySlug },
+    });
+
+    const person = await upsertPerson(profile.name);
+    await prisma.senpai.upsert({
+      where: { slug: profile.slug },
+      update: { ...profile, companyId: company.id, personId: person.id },
+      create: { ...profile, companyId: company.id, personId: person.id },
+    });
+
+    for (const friendName of friends) {
+      const friend = await upsertPerson(friendName);
+      if (friend.id === person.id) continue;
+      const [aId, bId] =
+        person.id < friend.id ? [person.id, friend.id] : [friend.id, person.id];
+      await prisma.friendship.upsert({
+        where: { aId_bId: { aId, bId } },
+        update: {},
+        create: { aId, bId },
+      });
+    }
   }
 
   console.log(
-    `seeded: ${COMPANIES.length} companies, ${existing === 0 ? CONSULTATIONS.length : 0} consultations`,
+    `seeded: ${COMPANIES.length} companies, ${SENPAIS.length} senpais`,
   );
+  console.log("先輩の受付箱(開発用):");
+  for (const senpai of SENPAIS) {
+    console.log(`  ${senpai.name}: /senpai/${senpai.token}`);
+  }
+}
+
+async function upsertPerson(name: string) {
+  return prisma.person.upsert({
+    where: { key: normalizePersonKey(name) },
+    update: {},
+    create: { key: normalizePersonKey(name), name },
+  });
 }
 
 main()

@@ -7,9 +7,11 @@ import { AppError } from "./errors";
 import { clamp } from "./format";
 import {
   SYSTEM_PROMPT,
+  buildSenpaiPoolBlock,
   buildUserPrompt,
-  type PromptCompany,
-  type PromptStudent,
+  type PromptJunior,
+  type PromptSenpai,
+  type PromptTrust,
 } from "./prompt";
 import { matchOutputSchema, type MatchOutput } from "./schemas";
 
@@ -22,16 +24,27 @@ const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /** 出力は短い。thinking と本文を合わせても十分収まる余裕を取る。 */
 const MAX_TOKENS = 8_000;
 
+/** 提示する上限。増やすほど「選べない」に戻るので、商品として3で止める。 */
+export const MAX_CANDIDATES = 3;
+
 export interface MatchRequest {
-  student: PromptStudent;
-  companies: readonly PromptCompany[];
+  junior: PromptJunior;
+  senpais: readonly PromptSenpai[];
+  trusts: readonly PromptTrust[];
   slots: readonly string[];
 }
 
+export interface ResolvedCandidate {
+  /** プールの中から解決済みであることが保証される。 */
+  senpai: PromptSenpai;
+  reason: string;
+  questions: string[];
+  dmDraft: string;
+}
+
 export interface MatchResult {
-  output: MatchOutput;
-  /** 選ばれた企業。プールの中から解決済みであることが保証される。 */
-  company: PromptCompany;
+  candidates: ResolvedCandidate[];
+  caution: string;
   usage: {
     model: string;
     inputTokens: number;
@@ -44,56 +57,69 @@ export interface MatchResult {
  * 生成結果を UI とデータベースが扱える形に整える。
  *
  * 文字数はプロンプトでも指示しているが、破られたときに画面が崩れないよう
- * ここでも切り詰める。basics はちょうど3件に揃える。
+ * ここでも切り詰める。同じ先輩を2回出してきた場合は先勝ちで落とす。
  */
 export function normalizeOutput(output: MatchOutput): MatchOutput {
-  return {
-    company_slug: output.company_slug.trim(),
-    reason: clamp(output.reason, 100),
-    dm_reply: output.dm_reply.trim(),
-    caution: clamp(output.caution, 60),
-    basics: output.basics
-      .slice(0, 3)
-      .map((basic) => ({ q: clamp(basic.q, 24), a: clamp(basic.a, 120) }))
-      .filter((basic) => basic.q.length > 0 && basic.a.length > 0),
-  };
+  const seen = new Set<string>();
+  const candidates: MatchOutput["candidates"] = [];
+
+  for (const candidate of output.candidates) {
+    const slug = candidate.senpai_slug.trim();
+    const key = slug.toLowerCase();
+    if (!slug || seen.has(key)) continue;
+    seen.add(key);
+
+    candidates.push({
+      senpai_slug: slug,
+      reason: clamp(candidate.reason, 100),
+      questions: candidate.questions
+        .map((question) => clamp(question, 40))
+        .filter((question) => question.length > 0)
+        .slice(0, 3),
+      dm_draft: candidate.dm_draft.trim(),
+    });
+
+    if (candidates.length >= MAX_CANDIDATES) break;
+  }
+
+  return { candidates, caution: clamp(output.caution, 60) };
 }
 
 /**
- * モデルが返した slug を実際の企業に解決する。
+ * モデルが返した slug を実際の先輩に解決する。
  *
- * 候補リストにない slug が返ったら、静かに1社目へフォールバックせず失敗させる。
- * 「候補は1社だけ」という商品の核なので、間違った紹介文が相談役の手元に
- * そのまま届くほうが危ない。
+ * 候補リストにない slug が返ったら、静かに1人目へフォールバックせず失敗させる。
+ * 「信頼できる人を絞って出す」のが商品の核なので、根拠のない紹介が
+ * 後輩の手元にそのまま届くほうが危ない。
  */
-export function resolveCompany(
+export function resolveSenpai(
   slug: string,
-  companies: readonly PromptCompany[],
-): PromptCompany {
+  senpais: readonly PromptSenpai[],
+): PromptSenpai {
   const normalized = slug.trim().toLowerCase();
-  const company = companies.find((c) => c.slug.toLowerCase() === normalized);
-  if (!company) {
+  const senpai = senpais.find((s) => s.slug.toLowerCase() === normalized);
+  if (!senpai) {
     throw new AppError({
       status: 502,
-      code: "unknown_company",
+      code: "unknown_senpai",
       userMessage:
-        "AI が候補リストにない企業を返しました。もう一度実行してみてください。",
-      message: `model returned unknown company slug: ${slug}`,
+        "AI が候補にいない先輩を返しました。もう一度実行してみてください。",
+      message: `model returned unknown senpai slug: ${slug}`,
     });
   }
-  return company;
+  return senpai;
 }
 
-/** 1社しぼって返信文まで作る。 */
+/** 先輩を1〜3人にしぼって、質問案と申し込み文まで作る。 */
 export async function generateMatch(request: MatchRequest): Promise<MatchResult> {
-  const { student, companies, slots } = request;
+  const { junior, senpais, trusts, slots } = request;
 
-  if (companies.length === 0) {
+  if (senpais.length === 0) {
     throw new AppError({
       status: 409,
-      code: "empty_company_pool",
+      code: "empty_senpai_pool",
       userMessage:
-        "候補企業プールが空です。先に企業を1社以上登録してください。",
+        "いま話を聞ける先輩がいません。先輩の登録を待ってからもう一度お試しください。",
     });
   }
 
@@ -108,11 +134,16 @@ export async function generateMatch(request: MatchRequest): Promise<MatchResult>
       max_tokens: MAX_TOKENS,
       betas: [FALLBACK_BETA],
       fallbacks: "default",
-      // 指示と企業プールは相談ごとに変わらない。キャッシュ可能な前半に置く。
+      // 指示と先輩プールは後輩ごとに変わらない。キャッシュ可能な前半に置く。
       system: [
         {
           type: "text",
           text: SYSTEM_PROMPT,
+          cache_control: { type: "ephemeral" },
+        },
+        {
+          type: "text",
+          text: `【先輩プール】\n${buildSenpaiPoolBlock(senpais)}`,
           cache_control: { type: "ephemeral" },
         },
       ],
@@ -120,9 +151,7 @@ export async function generateMatch(request: MatchRequest): Promise<MatchResult>
         effort: "medium",
         format: betaZodOutputFormat(matchOutputSchema),
       },
-      messages: [
-        { role: "user", content: buildUserPrompt({ student, companies, slots }) },
-      ],
+      messages: [{ role: "user", content: buildUserPrompt({ junior, trusts, slots }) }],
     });
   } catch (error) {
     throw toAppError(error);
@@ -133,7 +162,7 @@ export async function generateMatch(request: MatchRequest): Promise<MatchResult>
       status: 422,
       code: "refusal",
       userMessage:
-        "AI がこの内容の生成を断りました。DM本文やメモの表現を見直してください。",
+        "AI がこの内容の生成を断りました。聞きたいことの書き方を見直してください。",
       message: `refusal: ${message.stop_details?.category ?? "unknown"}`,
     });
   }
@@ -148,11 +177,26 @@ export async function generateMatch(request: MatchRequest): Promise<MatchResult>
   }
 
   const output = normalizeOutput(message.parsed_output);
-  const company = resolveCompany(output.company_slug, companies);
+
+  if (output.candidates.length === 0) {
+    throw new AppError({
+      status: 502,
+      code: "no_candidate",
+      userMessage: "候補を1人も選べませんでした。もう一度実行してください。",
+      message: "model returned an empty candidate list",
+    });
+  }
+
+  const candidates = output.candidates.map((candidate) => ({
+    senpai: resolveSenpai(candidate.senpai_slug, senpais),
+    reason: candidate.reason,
+    questions: candidate.questions,
+    dmDraft: candidate.dm_draft,
+  }));
 
   return {
-    output: { ...output, company_slug: company.slug },
-    company,
+    candidates,
+    caution: output.caution,
     usage: {
       model: message.model,
       inputTokens: message.usage.input_tokens,

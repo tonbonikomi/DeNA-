@@ -1,48 +1,40 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 
 import { errorResponse, parseJsonBody } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { consultationInclude, toConsultationDTO } from "@/lib/dto";
-import { consultationInputSchema, statusSchema } from "@/lib/schemas";
+import { linkFriends, upsertPerson } from "@/lib/people";
+import { consultationInputSchema } from "@/lib/schemas";
+import { createToken } from "@/lib/tokens";
 
 export const dynamic = "force-dynamic";
 
-const listQuerySchema = z.object({
-  status: statusSchema.optional(),
-});
-
-export async function GET(request: Request) {
-  try {
-    const url = new URL(request.url);
-    const query = listQuerySchema.parse({
-      status: url.searchParams.get("status") ?? undefined,
-    });
-
-    const consultations = await prisma.consultation.findMany({
-      where: query.status ? { status: query.status } : undefined,
-      include: consultationInclude,
-      orderBy: { updatedAt: "desc" },
-      take: 200,
-    });
-
-    return NextResponse.json({
-      consultations: consultations.map(toConsultationDTO),
-    });
-  } catch (error) {
-    return errorResponse(error);
-  }
-}
-
+/**
+ * 後輩の相談を1件作る。
+ *
+ * 一覧を返す GET はここに置かない。相談には後輩の属性が入るので、
+ * 見えるのは本人(トークン)と運営(/api/admin)だけにしている。
+ */
 export async function POST(request: Request) {
   try {
-    const input = await parseJsonBody(request, consultationInputSchema);
-    const consultation = await prisma.consultation.create({
-      data: input,
-      include: consultationInclude,
+    const { friends, ...input } = await parseJsonBody(
+      request,
+      consultationInputSchema,
+    );
+    const token = createToken();
+
+    const consultation = await prisma.$transaction(async (tx) => {
+      const person = await upsertPerson(tx, input.studentName);
+      const created = await tx.consultation.create({
+        data: { ...input, token, personId: person.id },
+        include: consultationInclude,
+      });
+      await linkFriends(tx, person.id, friends);
+      return created;
     });
+
     return NextResponse.json(
-      { consultation: toConsultationDTO(consultation) },
+      { token, consultation: toConsultationDTO(consultation) },
       { status: 201 },
     );
   } catch (error) {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppError } from "@/lib/errors";
-import type { PromptCompany } from "@/lib/prompt";
+import type { PromptJunior, PromptSenpai } from "@/lib/prompt";
 
 const parse = vi.fn();
 
@@ -13,145 +13,180 @@ vi.mock("@/lib/anthropic", () => ({
 
 const { generateMatch } = await import("@/lib/matching");
 
-const COMPANIES: PromptCompany[] = [
+const SENPAIS: PromptSenpai[] = [
   {
-    slug: "anchor",
-    name: "Anchor.",
-    area: "京都",
-    work: "SNSマーケ",
-    hours: "週8h〜",
-    wage: "時給1,200円",
-    note: "",
+    slug: "s-mikami",
+    name: "三上",
+    university: "京都大学",
+    faculty: "経済学部",
+    grade: "4回生",
+    circle: "テニスサークル",
+    baito: "塾講師",
+    companyName: "Anchor.",
+    companyArea: "京都",
+    role: "SNSマーケ",
+    since: "2回の春から",
+    weeklyHours: "週10h",
+    selection: "面接1回だけ",
+    headline: "意識高くないけど続いてます",
+    canTell: "両立の仕方",
+    wantBack: "友達にも紹介してほしい",
   },
 ];
 
-const STUDENT = {
+const JUNIOR: PromptJunior = {
   studentName: "まなみ",
-  dmText: "ちょっと興味あるかも",
+  university: "京都大学",
+  faculty: "経済学部",
+  grade: "3回生",
   circle: "テニサー 週2",
   baito: "塾講師 週3",
-  freeTime: "週8時間くらい",
+  freeTime: "週8時間",
+  wantToKnow: "サークルと両立できる?",
   memo: "",
 };
 
-function okMessage(overrides: Record<string, unknown> = {}) {
+const TRUSTS = [
+  { slug: "s-mikami", traits: ["同じ経済学部"], connection: "直接の友達" },
+];
+
+const SLOTS = ["9/1(月) 12:15〜12:30", "9/2(火) 21:00〜21:15"];
+
+function request(overrides: Partial<Parameters<typeof generateMatch>[0]> = {}) {
   return {
-    model: "claude-opus-5",
-    stop_reason: "end_turn",
-    stop_details: null,
-    usage: { input_tokens: 1200, output_tokens: 300 },
-    parsed_output: {
-      company_slug: "anchor",
-      reason: "テニサーとバイトの合間に週8hで入れるため",
-      dm_reply: "おつかれ〜!前に言ってたやつ、たぶん合いそうなとこあるよ。",
-      caution: "時給より雰囲気を先に伝える",
-      basics: [
-        { q: "バイトと何が違う?", a: "考えるところからやる感じ。" },
-        { q: "意識高い人ばかり?", a: "そんなことないよ。" },
-        { q: "途中でやめられる?", a: "やめられる。テスト期間は休めるよ。" },
-      ],
-    },
+    junior: JUNIOR,
+    senpais: SENPAIS,
+    trusts: TRUSTS,
+    slots: SLOTS,
     ...overrides,
   };
 }
 
+function reply(parsedOutput: unknown, stopReason = "end_turn") {
+  return {
+    stop_reason: stopReason,
+    parsed_output: parsedOutput,
+    model: "claude-opus-5",
+    usage: { input_tokens: 100, output_tokens: 50 },
+  };
+}
+
+beforeEach(() => {
+  parse.mockReset();
+});
+
 describe("generateMatch", () => {
-  beforeEach(() => {
-    parse.mockReset();
+  it("returns candidates resolved against the pool", async () => {
+    parse.mockResolvedValue(
+      reply({
+        candidates: [
+          {
+            senpai_slug: "s-mikami",
+            reason: "同じ経済学部で、サークルとの両立をやっている",
+            questions: ["選考どうだった?", "週何時間?", "しんどい?"],
+            dm_draft: "はじめまして!",
+          },
+        ],
+        caution: "返事は数日かかることがあります",
+      }),
+    );
+
+    const result = await generateMatch(request());
+
+    expect(result.candidates).toHaveLength(1);
+    const [first] = result.candidates;
+    expect(first?.senpai.name).toBe("三上");
+    expect(first?.questions).toHaveLength(3);
+    expect(result.usage.model).toBe("claude-opus-5");
   });
 
-  it("returns the resolved company and normalized output", async () => {
-    parse.mockResolvedValue(okMessage());
+  it("puts the stable instructions and pool in a cacheable system block", async () => {
+    parse.mockResolvedValue(
+      reply({
+        candidates: [
+          {
+            senpai_slug: "s-mikami",
+            reason: "同じ学部",
+            questions: ["a", "b", "c"],
+            dm_draft: "やあ",
+          },
+        ],
+        caution: "",
+      }),
+    );
 
-    const result = await generateMatch({
-      student: STUDENT,
-      companies: COMPANIES,
-      slots: ["8/31(月) 12:15〜12:30"],
-    });
+    await generateMatch(request());
 
-    expect(result.company.name).toBe("Anchor.");
-    expect(result.output.company_slug).toBe("anchor");
-    expect(result.output.basics).toHaveLength(3);
-    expect(result.usage).toMatchObject({
-      model: "claude-opus-5",
-      inputTokens: 1200,
-      outputTokens: 300,
-    });
-    expect(result.usage.latencyMs).toBeGreaterThanOrEqual(0);
+    const call = parse.mock.calls[0]?.[0] as {
+      system: { cache_control?: unknown }[];
+      messages: unknown;
+    };
+    expect(call.system).toHaveLength(2);
+    for (const block of call.system) {
+      expect(block.cache_control).toEqual({ type: "ephemeral" });
+    }
+    // 後輩ごとに変わる情報は、キャッシュ対象の system に混ぜない。
+    expect(JSON.stringify(call.system)).not.toContain("まなみ");
+    expect(JSON.stringify(call.messages)).toContain("まなみ");
   });
 
-  it("sends the pool, the slots and a structured output format", async () => {
-    parse.mockResolvedValue(okMessage());
-
-    await generateMatch({
-      student: STUDENT,
-      companies: COMPANIES,
-      slots: ["8/31(月) 12:15〜12:30"],
+  it("refuses to run with an empty senpai pool", async () => {
+    await expect(generateMatch(request({ senpais: [] }))).rejects.toMatchObject({
+      code: "empty_senpai_pool",
+      status: 409,
     });
-
-    const params = parse.mock.calls[0]?.[0];
-    expect(params.output_config.format).toBeDefined();
-    expect(params.fallbacks).toBe("default");
-    expect(params.betas).toContain("server-side-fallback-2026-07-01");
-    // 指示は毎回同じなので、キャッシュ可能な system 側に置いている。
-    expect(params.system[0].cache_control).toEqual({ type: "ephemeral" });
-    expect(params.messages[0].content).toContain("slug: anchor");
-    expect(params.messages[0].content).toContain("8/31(月) 12:15〜12:30");
-  });
-
-  it("refuses to run against an empty pool", async () => {
-    await expect(
-      generateMatch({ student: STUDENT, companies: [], slots: [] }),
-    ).rejects.toMatchObject({ code: "empty_company_pool", status: 409 });
     expect(parse).not.toHaveBeenCalled();
   });
 
-  it("surfaces a safety refusal instead of reading the content", async () => {
+  it("surfaces a refusal as a 422 rather than a generic failure", async () => {
+    parse.mockResolvedValue({
+      ...reply(null, "refusal"),
+      stop_details: { category: "safety" },
+    });
+    await expect(generateMatch(request())).rejects.toMatchObject({
+      code: "refusal",
+      status: 422,
+    });
+  });
+
+  it("fails when the output could not be parsed", async () => {
+    parse.mockResolvedValue(reply(null));
+    await expect(generateMatch(request())).rejects.toMatchObject({
+      code: "unparsable_output",
+      status: 502,
+    });
+  });
+
+  it("fails when the model picks someone outside the pool", async () => {
     parse.mockResolvedValue(
-      okMessage({
-        stop_reason: "refusal",
-        stop_details: { type: "refusal", category: "cyber" },
-        parsed_output: null,
+      reply({
+        candidates: [
+          {
+            senpai_slug: "s-nobody",
+            reason: "なんとなく",
+            questions: ["a", "b", "c"],
+            dm_draft: "やあ",
+          },
+        ],
+        caution: "",
       }),
     );
-
-    await expect(
-      generateMatch({ student: STUDENT, companies: COMPANIES, slots: [] }),
-    ).rejects.toMatchObject({ code: "refusal", status: 422 });
+    await expect(generateMatch(request())).rejects.toMatchObject({
+      code: "unknown_senpai",
+    });
   });
 
-  it("fails when the response could not be parsed", async () => {
-    parse.mockResolvedValue(okMessage({ parsed_output: null }));
-
-    await expect(
-      generateMatch({ student: STUDENT, companies: COMPANIES, slots: [] }),
-    ).rejects.toMatchObject({ code: "unparsable_output", status: 502 });
+  it("fails when every candidate was dropped as unusable", async () => {
+    parse.mockResolvedValue(reply({ candidates: [], caution: "" }));
+    await expect(generateMatch(request())).rejects.toMatchObject({
+      code: "no_candidate",
+    });
   });
 
-  it("fails loudly when the model invents a company", async () => {
-    parse.mockResolvedValue(
-      okMessage({
-        parsed_output: { ...okMessage().parsed_output, company_slug: "ghost-inc" },
-      }),
-    );
-
-    await expect(
-      generateMatch({ student: STUDENT, companies: COMPANIES, slots: [] }),
-    ).rejects.toMatchObject({ code: "unknown_company" });
-  });
-
-  it("maps SDK failures to a message the console can display", async () => {
-    parse.mockRejectedValue(new Error("socket hang up"));
-
-    const error = await generateMatch({
-      student: STUDENT,
-      companies: COMPANIES,
-      slots: [],
-    }).catch((caught: unknown) => caught);
-
+  it("wraps unexpected errors in an AppError with a readable message", async () => {
+    parse.mockRejectedValue(new Error("boom"));
+    const error = await generateMatch(request()).catch((caught) => caught);
     expect(error).toBeInstanceOf(AppError);
-    expect((error as AppError).userMessage).toBe(
-      "生成に失敗しました。もう一度実行してください。",
-    );
+    expect((error as AppError).userMessage).toContain("もう一度");
   });
 });

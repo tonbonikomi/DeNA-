@@ -1,6 +1,14 @@
-// ひとことインターン — 相談役コンソール
+// ひとことインターン — 先輩マッチング
 //
-// SQLite by default so the console runs with no external services.
+// 「ネットの情報は多すぎて選べない」「属性の近い、信頼できる人に聞きたい」
+// という動機から出発しているので、データモデルの中心は企業ではなく人。
+//   Person / Friendship … 誰と誰が友達か(信頼の担保)
+//   Senpai              … 実際にインターンをしている先輩
+//   Consultation        … 後輩が「聞きたいこと」を出した1件
+//   MatchRun / Candidate … AI が先輩を1〜3人にしぼった結果
+//   Application         … 後輩 → 先輩 への申し込みと、先輩の承認
+//
+// SQLite by default so the app runs with no external services.
 // For production, switch `provider` to "postgresql" and point DATABASE_URL at it;
 // no model below uses a SQLite-only feature.
 
@@ -15,7 +23,39 @@ datasource db {
   provider = "sqlite"
 }
 
-/// 候補企業プール。相談役が手で育てる、数十社規模の小さなリスト。
+/// 人物ノード。後輩・先輩・共通の友達を同じ台帳に載せ、つながりの計算に使う。
+///
+/// 後輩と先輩を別テーブルの別 ID にすると「後輩Aと先輩Bの共通の友達」を
+/// 数えられなくなる。名前を1本の台帳に寄せておくのが、口コミ性の土台。
+model Person {
+  id   String @id @default(cuid())
+  name String
+  /// 突き合わせ用に正規化した名前。同姓同名は1人として扱う割り切り。
+  key  String @unique
+
+  createdAt DateTime @default(now())
+
+  senpai        Senpai?
+  consultations Consultation[]
+  edgesFrom     Friendship[]   @relation("FriendshipA")
+  edgesTo       Friendship[]   @relation("FriendshipB")
+}
+
+/// 友達関係。無向グラフなので (aId < bId) に正規化して1行だけ持つ。
+model Friendship {
+  id        String   @id @default(cuid())
+  aId       String
+  bId       String
+  createdAt DateTime @default(now())
+
+  a Person @relation("FriendshipA", fields: [aId], references: [id], onDelete: Cascade)
+  b Person @relation("FriendshipB", fields: [bId], references: [id], onDelete: Cascade)
+
+  @@unique([aId, bId])
+  @@index([bId])
+}
+
+/// 先輩のインターン先。先輩プロフィールから参照する共有マスタ。
 model Company {
   id        String   @id @default(cuid())
   /// プロンプト内で AI に見せる安定した識別子(例: "anchor")。
@@ -31,54 +71,170 @@ model Company {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  matches Match[]
+  senpais Senpai[]
 
   @@index([active])
 }
 
-/// 後輩から届いた「ちょっと興味ある」1件。
-model Consultation {
-  id          String   @id @default(cuid())
-  studentName String
-  studentMeta String   @default("")
-  dmText      String   @default("")
-  /// 聞くのは3問だけ、という運用ルールをそのままカラムにしている。
-  circle      String   @default("")
-  baito       String   @default("")
-  freeTime    String   @default("")
-  memo        String   @default("")
-  /// NEW | MATCHED | SENT | MEETING | CLOSED
-  status      String   @default("NEW")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+/// 実際にインターンをしている先輩。この人が紹介の対象そのもの。
+model Senpai {
+  id       String @id @default(cuid())
+  /// プロンプト内で AI に先輩を指させるための識別子。
+  slug     String @unique
+  /// 受付箱 `/senpai/[token]` を開くための秘密のキー。ログインの代わり。
+  token    String @unique
+  personId String @unique
 
-  matches Match[]
+  name       String
+  university String @default("")
+  faculty    String @default("")
+  /// 「3回生」のような自由入力。学年差の計算では数字だけを見る。
+  grade      String @default("")
+  circle     String @default("")
+  baito      String @default("")
+
+  companyId   String
+  /// 職種。「SNSマーケ」「営業同行」など。
+  role        String @default("")
+  /// いつから始めたか。「2回の春から」など。
+  since       String @default("")
+  weeklyHours String @default("")
+  /// 選考が実際どうだったか。ネットに出ない、本人しか知らない情報。
+  selection   String @default("")
+  /// プロフィール冒頭の一言。
+  headline    String @default("")
+
+  /// マッチャーの「お願い」ギブ側。この先輩が話せること。
+  canTell  String @default("")
+  /// テイク側。かわりに後輩にお願いしたいこと。空なら「特になし」。
+  wantBack String @default("")
+
+  /// 受付を止めたいときは false。AI には渡らない。
+  accepting Boolean @default(true)
+  /// 今月あと何人まで受けられるか。0 になると候補から外れる。
+  capacity  Int     @default(2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  person       Person           @relation(fields: [personId], references: [id], onDelete: Restrict)
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  candidates   MatchCandidate[]
+  applications Application[]
+
+  @@index([accepting])
+}
+
+/// 後輩から届いた「ちょっと興味ある」1件。聞きたいことだけは必須で聞く。
+model Consultation {
+  id    String @id @default(cuid())
+  /// 結果ページ `/r/[token]` を開くための秘密のキー。
+  token String @unique
+
+  personId    String
+  studentName String
+  studentMeta String @default("")
+
+  university String @default("")
+  faculty    String @default("")
+  grade      String @default("")
+  /// 聞くのは3問だけ、という運用ルールをそのままカラムにしている。
+  circle     String @default("")
+  baito      String @default("")
+  freeTime   String @default("")
+
+  /// マッチャーの申し込みフォームと同じで、ここだけは必須。
+  wantToKnow String
+  memo       String @default("")
+
+  /// NEW | MATCHED | APPLIED | ACCEPTED | MET | CLOSED
+  status    String   @default("NEW")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  person       Person        @relation(fields: [personId], references: [id], onDelete: Restrict)
+  runs         MatchRun[]
+  applications Application[]
 
   @@index([status, updatedAt])
 }
 
-/// 1回の AI 実行結果。生成のたびに追記し、履歴として残す。
-model Match {
-  id             String   @id @default(cuid())
+/// 1回の AI 実行。生成のたびに追記し、履歴として残す。
+model MatchRun {
+  id             String @id @default(cuid())
   consultationId String
-  companyId      String
-  /// 相談役が確認する用の選定理由。
-  reason         String
-  /// そのまま送れる DM 返信文。
-  dmReply        String
-  caution        String   @default("")
-  /// [{ q, a }] を JSON 文字列で保持(SQLite 互換のため)。
-  basicsJson     String   @default("[]")
-  /// string[] を JSON 文字列で保持。
-  slotsJson      String   @default("[]")
-  model          String
-  inputTokens    Int      @default(0)
-  outputTokens   Int      @default(0)
-  latencyMs      Int      @default(0)
-  createdAt      DateTime @default(now())
 
-  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
-  company      Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  /// 紹介するときに一つだけ気をつけること。運営が見る用。
+  caution      String @default("")
+  model        String
+  inputTokens  Int    @default(0)
+  outputTokens Int    @default(0)
+  latencyMs    Int    @default(0)
+
+  createdAt DateTime @default(now())
+
+  consultation Consultation     @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  candidates   MatchCandidate[]
 
   @@index([consultationId, createdAt])
+}
+
+/// 1回の実行で提示した先輩1人ぶん。多くても3件しか作らない。
+model MatchCandidate {
+  id       String @id @default(cuid())
+  runId    String
+  senpaiId String
+  /// 1 が最推し。画面もこの順で並べる。
+  rank     Int
+
+  /// なぜこの人か。後輩に見せる文。
+  reason        String
+  /// そのまま送れる申し込み文の下書き。
+  dmDraft       String
+  /// string[] を JSON 文字列で保持(SQLite 互換のため)。聞くとよい質問案。
+  questionsJson String @default("[]")
+  /// 共通点バッジ。AI ではなくサーバー側で算出した事実を入れる。
+  traitsJson    String @default("[]")
+  /// 共通の友達の名前。同上。
+  mutualsJson   String @default("[]")
+  /// 0=直接の友達 / 1=友達の友達 / 2=つながりなし
+  degree        Int    @default(2)
+
+  createdAt DateTime @default(now())
+
+  run    MatchRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  senpai Senpai   @relation(fields: [senpaiId], references: [id], onDelete: Restrict)
+
+  @@index([runId, rank])
+}
+
+/// 後輩 → 先輩 の申し込み。先輩が承認して初めて連絡先が動く。
+model Application {
+  id             String @id @default(cuid())
+  consultationId String
+  senpaiId       String
+
+  /// 申し込み時点で書き直された「聞きたいこと」。
+  wantToKnow String
+  /// 「お願い」に対して後輩が返すもの。
+  giveBack   String @default("")
+
+  /// PENDING | ACCEPTED | DECLINED | MET
+  status     String @default("PENDING")
+  /// 提示した面談候補枠。string[] の JSON。
+  slotsJson  String @default("[]")
+  /// 先輩が選んだ枠。
+  chosenSlot String @default("")
+  /// 先輩からの一言。承認時も辞退時も入る。
+  senpaiReply String @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  senpai       Senpai       @relation(fields: [senpaiId], references: [id], onDelete: Cascade)
+
+  /// 同じ先輩に二重申し込みさせない。
+  @@unique([consultationId, senpaiId])
+  @@index([senpaiId, status, createdAt])
 }

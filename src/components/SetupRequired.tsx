@@ -13,7 +13,7 @@ export function SetupRequired() {
           データベースがまだ作られていません
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-sub">
-          初回は、テーブルの作成と初期データ(企業5社・相談2件)の投入が必要です。
+          初回は、テーブルの作成と初期データ(企業5社・先輩3人)の投入が必要です。
           dev サーバーを止めて、次のコマンドを実行してください。
         </p>
 
