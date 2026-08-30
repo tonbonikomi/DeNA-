@@ -63,6 +63,16 @@ rm -rf node_modules
 npm install
 ```
 
+### 「データベースがまだ作られていません」と出たとき
+
+初回は `npm run setup` が必要です。dev サーバーを **Ctrl+C で止めてから**実行してください
+(起動したままだと、作り直したファイルを掴み直せないことがあります)。
+
+```bash
+npm run setup
+npm run dev
+```
+
 `Remove-Item` が `EPERM` で失敗する場合は、そのフォルダを開いているエディタ（VS Code など）と
 ターミナルをいったん全部閉じてから、もう一度実行してください。ウイルス対策ソフトが
 `node_modules` を掴んでいることもあります。

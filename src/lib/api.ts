@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { isDatabaseNotReady } from "./db";
 import { AppError } from "./errors";
 
 export interface ApiErrorBody {
@@ -16,6 +17,20 @@ export function errorResponse(error: unknown): NextResponse<ApiErrorBody> {
     return NextResponse.json(
       { error: { code: error.code, message: error.userMessage } },
       { status: error.status },
+    );
+  }
+
+  // 初回起動で `npm run setup` を忘れているケース。原因が分かる文言に変える。
+  if (isDatabaseNotReady(error)) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "database_not_ready",
+          message:
+            "データベースが未作成です。サーバーを止めて `npm run setup` を実行してください。",
+        },
+      },
+      { status: 503 },
     );
   }
 

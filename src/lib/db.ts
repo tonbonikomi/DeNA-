@@ -28,3 +28,38 @@ export const prisma = globalForPrisma.prisma ?? createClient();
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
 }
+
+/**
+ * まだ `npm run setup` を実行していない状態か。
+ *
+ * Prisma のエラーコードだけを見る(クラスを import すると、生成物の場所に
+ * 依存してクライアント側のバンドルにまで引きずられるため)。
+ *   P1003 … データベースファイルが無い
+ *   P2021 … テーブルが無い
+ *   P2022 … カラムが無い(スキーマ変更後に db push し忘れ)
+ */
+export function isDatabaseNotReady(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return false;
+  }
+  const { code } = error as { code: unknown };
+  return code === "P1003" || code === "P2021" || code === "P2022";
+}
+
+/**
+ * セットアップ漏れだけを `null` に変換して返す。
+ *
+ * ページ側で try/catch を書くと JSX の構築がその中に入り、React の
+ * エラー境界と紛らわしくなる。取得の失敗はここで畳んでおき、
+ * ページは「null なら案内を出す」だけにする。
+ */
+export async function loadOrNullIfNotSetUp<T>(
+  load: () => Promise<T>,
+): Promise<T | null> {
+  try {
+    return await load();
+  } catch (error) {
+    if (isDatabaseNotReady(error)) return null;
+    throw error;
+  }
+}
